@@ -794,8 +794,37 @@ html.dark .ghost-word {
   transform: scale(1.06);
 }
 
+.gaze-avatar-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  will-change: transform;
+  transform-origin: center center;
+}
+
+.gaze-avatar-canvas[data-gaze-ready="true"] {
+  opacity: 1;
+}
+
+.polaroid-photo .gaze-avatar-canvas {
+  filter: contrast(1.03) sepia(0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gaze-avatar-canvas {
+    display: none;
+  }
+}
+
 .polaroid-stamp {
   position: absolute;
+  z-index: 2;
   bottom: 7px;
   right: 8px;
   font-family: var(--font-sans);

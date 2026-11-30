@@ -76,6 +76,12 @@ const tilts = ["-1.1deg", "0.9deg", "-0.7deg", "1.2deg"];
                 <div class="dossier-front-inner">
                   <div class="about-portrait-frame">
                     <img src={avatarSrc} alt="CHENHUI 头像" width="512" height="512" loading="lazy" />
+                    <canvas
+                      class="gaze-avatar-canvas"
+                      data-gaze-mask="/images/avatar-rig-mask.webp"
+                      data-gaze-dynamic="true"
+                      aria-hidden="true"
+                    ></canvas>
                   </div>
                   <div class="dossier-meta-col">
                     <ul class="about-spec-list">

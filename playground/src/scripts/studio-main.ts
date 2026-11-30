@@ -10,6 +10,7 @@ import { ClotheslineEngine } from "./clothesline-physics";
 import { BookEngine } from "./book-engine";
 import { VinylPlayerEngine } from "./vinyl-player";
 import { setRollingText, rollStatNumber } from "./rolling-digits";
+import { initGazeAvatars } from "./gaze-avatar";
 
 /** Generate a tiny static noise PNG once so paper grain costs ~0ms/frame on GPU */
 function installFastPaperGrain(): void {
@@ -41,6 +42,7 @@ function initStudio(): void {
   if (!stage || !ropeCanvas || !bookModal) return;
 
   installFastPaperGrain();
+  initGazeAvatars();
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
