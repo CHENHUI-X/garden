@@ -292,13 +292,14 @@ html.dark .anime-layer img.visible {
   z-index: 12;
 }
 
-/* Pre-baked static PNG paper grain overlay (zero mix-blend-mode & zero SVG turbulence lag!) */
+/* Pre-baked static PNG paper grain overlay (zero runtime canvas or SVG filter cost) */
 .paper-grain {
   position: fixed;
   inset: 0;
   z-index: 45;
   pointer-events: none;
   opacity: 0.78;
+  background-image: url("/images/paper-grain.png");
   background-repeat: repeat;
   background-size: 128px 128px;
   contain: strict;
@@ -398,7 +399,6 @@ html.dark .box {
 
 .mask-line > span {
   display: inline-block;
-  will-change: transform;
 }
 
 /* ============================================================================
@@ -663,7 +663,6 @@ html.dark .ghost-word {
   z-index: 15;
   transform-origin: 50% 0%;
   transition-property: none; /* The rope engine positions each frame, including the first. */
-  will-change: transform;
   perspective: 1100px;
   contain: layout style;
 }
@@ -688,6 +687,8 @@ html.dark .ghost-word {
   position: relative;
   transform-style: preserve-3d;
   transition: transform 0.45s var(--ease-expo);
+}
+.hanger:hover .hanger-inner {
   will-change: transform;
 }
 
@@ -808,12 +809,9 @@ html.dark .ghost-word {
   transform-origin: center center;
 }
 
+/* Hero polaroid uses WebGL uWarmth uniform for warmth/contrast (zero CSS filter pass) */
 .gaze-avatar-canvas[data-gaze-ready="true"] {
   opacity: 1;
-}
-
-.polaroid-photo .gaze-avatar-canvas {
-  filter: contrast(1.03) sepia(0.08);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1456,7 +1454,7 @@ html.dark .gesture-hint {
   font-size: 11px;
   font-weight: 500;
   color: var(--ink-soft);
-  transition: all 0.22s var(--ease);
+  transition: transform 0.22s var(--ease), background-color 0.22s var(--ease), border-color 0.22s var(--ease), color 0.22s var(--ease), box-shadow 0.22s var(--ease);
 }
 
 .quick-pill span.q-idx {
@@ -1607,24 +1605,22 @@ html.dark .gesture-hint {
    Full-Screen Tactile Paper Modals (About / Murmur / Friends)
    ============================================================================ */
 
+/* Full-Screen Tactile Paper Modals (display:none when closed prevents lazy fetches & hidden WebGL loops) */
 .sheet-modal {
   position: fixed;
   inset: 0;
   z-index: 80;
   background: var(--sheet);
   color: var(--ink);
-  visibility: hidden;
-  pointer-events: none;
-  display: flex;
+  display: none;
   flex-direction: column;
   overflow: hidden;
-  will-change: transform, opacity;
   contain: layout style;
 }
 
 .sheet-modal.is-open {
-  visibility: visible;
-  pointer-events: auto;
+  display: flex;
+  will-change: transform, opacity;
 }
 
 .sheet-topbar {
@@ -1708,6 +1704,8 @@ html.dark .gesture-hint {
 
 .dossier-tilt {
   transform-style: preserve-3d;
+}
+.about-dossier-card:hover .dossier-tilt {
   will-change: transform;
 }
 
@@ -2058,7 +2056,7 @@ html.dark .gh-panel img {
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
-  transition: all 0.25s var(--ease);
+  transition: transform 0.25s var(--ease), background-color 0.25s var(--ease), border-color 0.25s var(--ease), color 0.25s var(--ease), box-shadow 0.25s var(--ease);
 }
 
 html.dark .social-chip {
@@ -2120,7 +2118,7 @@ html.dark .social-chip {
   box-shadow: var(--shadow-deep);
 }
 
-/* Masking tape at top of each murmur note */
+/* Masking tape at top of each murmur note (no per-card backdrop-filter pass) */
 .pin-note::before {
   content: "";
   position: absolute;
@@ -2129,8 +2127,7 @@ html.dark .social-chip {
   transform: translateX(-50%) rotate(-2deg);
   width: 68px;
   height: 20px;
-  background: rgba(200, 75, 49, 0.22);
-  backdrop-filter: blur(2px);
+  background: rgba(200, 75, 49, 0.24);
   border-left: 1px dashed rgba(200, 75, 49, 0.35);
   border-right: 1px dashed rgba(200, 75, 49, 0.35);
 }
@@ -2280,7 +2277,7 @@ html.dark .social-chip {
   border: 1px solid var(--rule);
   white-space: nowrap;
   flex-shrink: 0;
-  transition: all 0.2s var(--ease);
+  transition: transform 0.2s var(--ease), background-color 0.2s var(--ease), border-color 0.2s var(--ease), color 0.2s var(--ease);
 }
 
 .pin-cmt-btn:hover,
@@ -2573,18 +2570,15 @@ html.dark .social-chip {
   z-index: 90;
   background: var(--paper-deep);
   color: var(--ink);
-  visibility: hidden;
-  pointer-events: none;
-  display: flex;
+  display: none;
   flex-direction: column;
   overflow: hidden;
-  will-change: transform, opacity;
   contain: layout style;
 }
 
 .book-modal.is-open {
-  visibility: visible;
-  pointer-events: auto;
+  display: flex;
+  will-change: transform, opacity;
 }
 
 .book-topbar {
@@ -2625,7 +2619,7 @@ html.dark .social-chip {
   color: var(--muted);
   white-space: nowrap;
   flex-shrink: 0;
-  transition: all 0.25s var(--ease);
+  transition: background-color 0.25s var(--ease), border-color 0.25s var(--ease), color 0.25s var(--ease), box-shadow 0.25s var(--ease);
 }
 
 .book-tab:hover {
@@ -2668,7 +2662,7 @@ html.dark .social-chip {
   justify-content: center;
   z-index: 30;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
-  transition: all 0.22s var(--ease);
+  transition: transform 0.22s var(--ease), background-color 0.22s var(--ease), border-color 0.22s var(--ease), color 0.22s var(--ease), opacity 0.22s var(--ease);
 }
 
 .book-nav-arrow:hover:not(:disabled) {
@@ -2737,13 +2731,13 @@ html.dark .social-chip {
   clip-path: inset(0 0 0 50% round 0 12px 12px 0);
 }
 
-/* Dynamic stacked paper fore-edges on left & right */
+/* Dynamic stacked paper fore-edges on left & right (GPU transform scaleX, zero width layout) */
 .book-edge-left,
 .book-edge-right {
   position: absolute;
   top: 2px;
   bottom: 2px;
-  width: 10px;
+  width: 12px;
   z-index: 3;
   background: repeating-linear-gradient(
     90deg,
@@ -2752,7 +2746,7 @@ html.dark .social-chip {
     #d8cfbe 1.5px,
     #d8cfbe 3px
   );
-  transition: width 0.45s var(--ease), opacity 0.35s var(--ease);
+  transition: transform 0.45s var(--ease), opacity 0.35s var(--ease);
 }
 
 html.dark .book-edge-left,
@@ -2767,13 +2761,15 @@ html.dark .book-edge-right {
 }
 
 .book-edge-left {
-  left: -6px;
+  left: -8px;
+  transform-origin: right center;
   border-radius: 3px 0 0 3px;
   border-left: 1px solid rgba(30, 24, 18, 0.25);
 }
 
 .book-edge-right {
-  right: -6px;
+  right: -8px;
+  transform-origin: left center;
   border-radius: 0 3px 3px 0;
   border-right: 1px solid rgba(30, 24, 18, 0.25);
 }
@@ -2945,33 +2941,34 @@ html.dark .book-edge-right {
     -4px 0 18px -4px rgba(20, 16, 12, 0.14);
 }
 
-/* Soft moving cylindrical paper specular crest (simulates flexible cotton paper without breaking spine lock) */
+/* Soft moving cylindrical paper specular crest (GPU translate3d sweep, zero gradient repaints) */
 .flip-curl-sheen {
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 200%;
   pointer-events: none;
   opacity: 0;
   z-index: 19;
+  will-change: transform, opacity;
+  transform: translate3d(var(--sheen-x, -25%), 0, 0);
   background: linear-gradient(
     90deg,
-    rgba(22, 17, 12, 0.14) 0%,
-    rgba(22, 17, 12, 0.04) 8%,
-    transparent calc(var(--sheen-pos, 50%) - 26%),
-    rgba(255, 252, 244, 0.42) var(--sheen-pos, 50%),
-    rgba(24, 18, 12, 0.1) calc(var(--sheen-pos, 50%) + 19%),
-    transparent 100%
+    transparent 24%,
+    rgba(255, 252, 244, 0.42) 50%,
+    rgba(24, 18, 12, 0.1) 66%,
+    transparent 82%
   );
 }
 
 html.dark .flip-curl-sheen {
   background: linear-gradient(
     90deg,
-    rgba(0, 0, 0, 0.28) 0%,
-    rgba(0, 0, 0, 0.08) 8%,
-    transparent calc(var(--sheen-pos, 50%) - 26%),
-    rgba(255, 236, 204, 0.16) var(--sheen-pos, 50%),
-    rgba(0, 0, 0, 0.2) calc(var(--sheen-pos, 50%) + 19%),
-    transparent 100%
+    transparent 24%,
+    rgba(255, 236, 204, 0.16) 50%,
+    rgba(0, 0, 0, 0.2) 66%,
+    transparent 82%
   );
 }
 
@@ -4110,7 +4107,7 @@ html.dark .curl-stage.is-mirror .curl-back-sheen {
   white-space: nowrap;
   flex-shrink: 0;
   text-decoration: none;
-  transition: all 0.22s var(--ease);
+  transition: transform 0.22s var(--ease), background-color 0.22s var(--ease), border-color 0.22s var(--ease), color 0.22s var(--ease);
 }
 
 .end-btn:hover {
@@ -4449,7 +4446,7 @@ html.dark .pin-waline-slot .wl-panel {
   border: 1px solid var(--rule);
   background: transparent;
   color: var(--ink-soft);
-  transition: all 0.2s var(--ease);
+  transition: background-color 0.2s var(--ease), border-color 0.2s var(--ease), color 0.2s var(--ease), transform 0.2s var(--ease);
 }
 
 .book-waline-wrap .wl-btn:hover:not(:disabled),
@@ -5456,5 +5453,450 @@ html.dark .pin-waline-slot .wl-panel {
   #dust-canvas,
   .studio-cursor {
     display: none !important;
+  }
+}
+
+/* ── Homepage Hanging Vinyl Sleeve & Card Responsive Rules (critical on first load) ── */
+@keyframes vinylSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes eqPulse {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+/* Top bar & Book topbar mini spinning vinyl icon */
+.vinyl-top-btn .vinyl-mini-svg,
+.book-vinyl-btn .vinyl-mini-svg {
+  animation: vinylSpin 7s linear infinite;
+  animation-play-state: paused;
+}
+
+.vinyl-top-btn.is-playing .vinyl-mini-svg,
+.book-vinyl-btn.is-playing .vinyl-mini-svg {
+  animation-play-state: running;
+}
+
+.vinyl-top-btn.is-playing,
+.book-vinyl-btn.is-playing {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.art-vinyl-hang {
+  position: relative;
+  width: clamp(144px, 11.6vw, 178px);
+  aspect-ratio: 1;
+}
+
+/* Peeking glossy grooved black vinyl record tucked behind sleeve */
+.hang-vinyl-disc-wrap {
+  position: absolute;
+  top: 5%;
+  left: 5%;
+  width: 90%;
+  height: 90%;
+  z-index: 1;
+  transform: translate3d(24%, 0, 0);
+  transition: transform 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hanger:hover .hang-vinyl-disc-wrap {
+  transform: translate3d(34%, 0, 0);
+}
+
+.art-vinyl-hang.is-playing .hang-vinyl-disc-wrap {
+  transform: translate3d(42%, 0, 0);
+}
+
+.hang-vinyl-disc {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: #121110;
+  border: 1.5px solid #080808;
+  box-shadow: 0 12px 26px -8px rgba(14, 10, 6, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: vinylSpin 11s linear infinite;
+  animation-play-state: paused;
+}
+
+.art-vinyl-hang.is-playing .hang-vinyl-disc {
+  will-change: transform;
+  animation-play-state: running;
+}
+
+.hang-vinyl-grooves {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: repeating-radial-gradient(
+    circle at center,
+    #141312 0px,
+    #141312 1.8px,
+    #26231f 2.4px,
+    #141312 3.2px
+  );
+}
+
+.hang-vinyl-label {
+  position: relative;
+  z-index: 2;
+  width: 40%;
+  height: 40%;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid #2b2620;
+}
+
+.hang-vinyl-label img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.hang-vinyl-pin {
+  position: absolute;
+  z-index: 3;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f0e2c6;
+  border: 1px solid #161513;
+}
+
+/* Front Square Laminated Cardboard LP Record Sleeve */
+.hang-vinyl-sleeve {
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #221e1a;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: var(--shadow-soft);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 10px 11px 10px 14px;
+}
+
+.hang-sleeve-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.65s var(--ease-expo);
+}
+
+.hanger:hover .hang-sleeve-cover {
+  transform: scale(1.05);
+}
+
+.hang-sleeve-crease {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 10px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.2), rgba(0, 0, 0, 0.3) 45%, transparent);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.hang-sleeve-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(16, 13, 10, 0.34) 0%, transparent 42%, rgba(16, 13, 10, 0.82) 100%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.hang-sleeve-top {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.hang-lp-pill {
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: rgba(20, 17, 14, 0.72);
+  color: #f4e6cc;
+  border: 1px solid rgba(244, 230, 204, 0.32);
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+
+.hang-vu-dots {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 10px;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+
+.art-vinyl-hang.is-playing .hang-vu-dots {
+  opacity: 1;
+}
+
+.hang-vu-dots i {
+  display: block;
+  width: 2px;
+  height: 100%;
+  background: #ff8569;
+  border-radius: 1px;
+  transform-origin: bottom center;
+}
+
+.art-vinyl-hang.is-playing .hang-vu-dots i:nth-child(1) {
+  animation: eqPulse 0.65s ease-in-out infinite;
+}
+.art-vinyl-hang.is-playing .hang-vu-dots i:nth-child(2) {
+  animation: eqPulse 0.52s ease-in-out 0.15s infinite;
+}
+.art-vinyl-hang.is-playing .hang-vu-dots i:nth-child(3) {
+  animation: eqPulse 0.78s ease-in-out 0.28s infinite;
+}
+
+.hang-sleeve-bottom {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.hang-sleeve-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hang-sleeve-title {
+  font-family: var(--font-serif);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #fffaf2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+}
+
+.hang-sleeve-sub {
+  font-size: 9.5px;
+  color: rgba(255, 245, 230, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hang-vinyl-play {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(200, 75, 49, 0.55);
+  transition: transform 0.22s var(--ease-spring), filter 0.2s ease;
+}
+
+.hang-vinyl-play:hover {
+  transform: scale(1.12);
+  filter: brightness(1.08);
+}
+
+.hang-vinyl-play:active {
+  transform: scale(0.94);
+}
+
+@media (max-width: 767px) {
+  .art-vinyl-hang {
+    width: 122px;
+  }
+
+  .hang-vinyl-sleeve {
+    padding: 8px 8px 8px 11px;
+  }
+
+  .hang-lp-pill {
+    font-size: 7.5px;
+    padding: 1.5px 5px;
+  }
+
+  .hang-sleeve-title {
+    font-size: 11px;
+  }
+
+  .hang-sleeve-sub {
+    font-size: 8.5px;
+  }
+
+  .hang-vinyl-play {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+/* Compact 3-item bottom clothesline scaling on narrow phones <= 520px */
+@media (max-width: 520px) {
+  .art-memo-stack {
+    width: 96px !important;
+  }
+
+  .memo-front {
+    padding: 8px 8px 7px !important;
+  }
+
+  .memo-header {
+    margin-bottom: 5px !important;
+  }
+
+  .memo-date {
+    font-size: 8px !important;
+  }
+
+  .memo-count-pill {
+    display: none;
+  }
+
+  .memo-body {
+    font-size: 9.5px !important;
+    line-height: 1.5 !important;
+    min-height: 44px !important;
+    -webkit-line-clamp: 3 !important;
+  }
+
+  .memo-footer {
+    font-size: 8px !important;
+    margin-top: 5px !important;
+    padding-top: 4px !important;
+    justify-content: flex-end !important;
+  }
+
+  .memo-footer span:first-child {
+    display: none;
+  }
+
+  .art-postcard {
+    width: 100px !important;
+    padding: 8px 8px 7px !important;
+    gap: 5px !important;
+  }
+
+  .postcard-title {
+    font-size: 11px !important;
+  }
+
+  .postcard-lines {
+    font-size: 8px !important;
+    line-height: 1.4 !important;
+  }
+
+  .postcard-stamp {
+    width: 20px !important;
+    height: 23px !important;
+    font-size: 6.5px !important;
+  }
+
+  .postcard-airmail {
+    font-size: 6.5px !important;
+    padding: 1px 3px !important;
+  }
+
+  .postcard-postmark {
+    font-size: 7px !important;
+    padding-top: 4px !important;
+    justify-content: flex-end !important;
+  }
+
+  .postcard-postmark span:first-child {
+    display: none;
+  }
+
+  .art-vinyl-hang {
+    width: 88px;
+  }
+
+  .hang-vinyl-sleeve {
+    padding: 7px 7px 7px 9px;
+  }
+
+  .hang-vinyl-play {
+    width: 20px;
+    height: 20px;
+  }
+
+  .hang-vinyl-disc-wrap {
+    transform: translate3d(18%, 0, 0);
+  }
+
+  .art-vinyl-hang.is-playing .hang-vinyl-disc-wrap {
+    transform: translate3d(26%, 0, 0);
+  }
+
+  .hang-sleeve-sub {
+    display: none;
+  }
+
+  .hang-tag {
+    font-size: 8px !important;
+    letter-spacing: 0.04em !important;
+  }
+}
+
+@media (max-width: 375px) {
+  .art-memo-stack {
+    width: 88px !important;
+  }
+
+  .art-postcard {
+    width: 94px !important;
+  }
+
+  .art-vinyl-hang {
+    width: 80px;
+  }
+
+  .hang-lp-pill {
+    font-size: 7px;
+    padding: 1.5px 4px;
+    letter-spacing: 0.06em;
+  }
+
+  .hang-tag {
+    font-size: 7.5px !important;
+    letter-spacing: 0.02em !important;
+    gap: 3px !important;
   }
 }
