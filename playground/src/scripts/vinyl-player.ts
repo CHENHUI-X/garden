@@ -7,6 +7,7 @@
  * - Mechanical Hi-Fi switches: 33⅓ / 45 RPM speed + cozy analog vinyl crackle ambience.
  * - Immersive Apple-Music-style multi-line clickable synced lyrics + throttled lazy cover queue.
  */
+import "../styles/vinyl-hifi.css";
 import type { StudioSound } from "./studio-sound";
 
 export interface VinylTrack {
@@ -183,6 +184,8 @@ export class VinylPlayerEngine {
   private wakeLastPx = -1;
   private morphRaf = 0;
   private morphProgress = 0;
+  private pendingTrackHydrate = false;
+  private morphTargets: Array<{ svg: SVGSVGElement | null; a: SVGPathElement | null; b: SVGPathElement | null }> = [];
   private volumeBar: HTMLInputElement | null;
   private trackListEl: HTMLElement | null;
   private trackCountEl: HTMLElement | null;
@@ -272,6 +275,13 @@ export class VinylPlayerEngine {
     this.iframeBoxEl = modal.querySelector<HTMLElement>("[data-vinyl-iframe-box]");
     this.switchBoxEl = modal.querySelector<HTMLElement>("[data-playlist-switch-box]");
     this.switchInputEl = modal.querySelector<HTMLInputElement>("[data-playlist-switch-input]");
+    this.morphTargets = [this.playBtn, this.miniPlayBtn]
+      .filter((btn): btn is HTMLButtonElement => Boolean(btn))
+      .map((btn) => ({
+        svg: btn.querySelector<SVGSVGElement>(".play-morph-svg"),
+        a: btn.querySelector<SVGPathElement>("[data-morph-a]"),
+        b: btn.querySelector<SVGPathElement>("[data-morph-b]"),
+      }));
 
     if (this.volumeBar) {
       this.volumeBar.value = String(Math.round(this.audio.volume * 100));
@@ -280,26 +290,51 @@ export class VinylPlayerEngine {
     this.bindAudioEvents();
     this.bindUiEvents();
     this.syncMiniDockVisibility();
-
-    // Idle warm-load playlist so Corner Vintage Mini Turntable displays real cover & title immediately
-    window.setTimeout(() => {
-      if (this.tracks.length === 0 && !this.loadingPromise) {
-        this.loadPlaylist(this.playlistId);
-      }
-    }, 900);
   }
 
   public ensureLoaded(): void {
     if (this.tracks.length === 0 && !this.usingIframeFallback && !this.loadingPromise) {
       this.loadPlaylist(this.playlistId);
     }
+    this.hydratePendingTrack();
     this.syncMiniDockVisibility();
+  }
+
+  private hydratePendingTrack(): void {
+    if (!this.pendingTrackHydrate || !this.tracks.length) return;
+    this.pendingTrackHydrate = false;
+    const track = this.tracks[this.currentIdx];
+    if (!track) return;
+    if (this.auraImg && track.pic) this.auraImg.src = track.pic;
+    this.audio.src = track.url;
+    this.audio.playbackRate = this.rpm45 ? 1.12 : 1.0;
+    this.audio.load();
+    if (track.lrc) {
+      this.loadLyrics(track.lrc, this.currentIdx);
+    } else {
+      this.renderImmersiveLyrics();
+    }
+  }
+
+  private syncTimeProgressUi(): void {
+    const cur = this.audio.currentTime;
+    const dur = this.audio.duration || 0;
+    if (this.curTimeEl) this.curTimeEl.textContent = formatTime(cur);
+    if (this.progressBar && dur > 0) {
+      const ratio = cur / dur;
+      this.progressBar.value = String(Math.round(ratio * 1000));
+      this.progressBar.style.setProperty("--prog", `${(ratio * 100).toFixed(1)}%`);
+      this.updateTonearmAngle(ratio);
+      this.syncWakeProgress(ratio);
+    }
   }
 
   public syncMiniDockVisibility(): void {
     if (!this.modal.classList.contains("is-open")) {
       this.stopMeterLoop();
     } else {
+      this.hydratePendingTrack();
+      this.syncTimeProgressUi();
       this.startMeterLoop();
     }
   }
@@ -334,12 +369,14 @@ export class VinylPlayerEngine {
       const previousRight = this.vuRight;
       this.vuLeft += (targetL - this.vuLeft) * (this.isPlaying ? 0.24 : 0.12);
       this.vuRight += (targetR - this.vuRight) * (this.isPlaying ? 0.24 : 0.12);
+      if (Math.abs(targetL - this.vuLeft) < 0.05) this.vuLeft = targetL;
+      if (Math.abs(targetR - this.vuRight) < 0.05) this.vuRight = targetR;
       let moving = this.isPlaying || previousLeft !== this.vuLeft || previousRight !== this.vuRight;
 
       if (this.vuNeedleL) this.vuNeedleL.style.transform = `rotate(${this.vuLeft.toFixed(1)}deg)`;
       if (this.vuNeedleR) this.vuNeedleR.style.transform = `rotate(${this.vuRight.toFixed(1)}deg)`;
 
-      // 2. 28-Bar Harmonic Spectrum Canvas
+      // 2. 28-Bar Harmonic Spectrum Canvas (2-batch fill passes: accent + gold)
       if (this.eqCanvas && this.eqCtx) {
         const w = this.eqCanvas.width;
         const h = this.eqCanvas.height;
@@ -352,6 +389,10 @@ export class VinylPlayerEngine {
         const isDark = document.documentElement.classList.contains("dark");
         const accentColor = isDark ? "#e56a52" : "#c84b31";
         const goldColor = isDark ? "rgba(235, 217, 189, 0.55)" : "rgba(140, 114, 78, 0.48)";
+        const accentPath = new Path2D();
+        const goldPath = new Path2D();
+        let hasAccent = false;
+        let hasGold = false;
 
         for (let i = 0; i < count; i++) {
           const u = i / (count - 1);
@@ -365,14 +406,28 @@ export class VinylPlayerEngine {
           }
           const previous = this.specBars[i];
           this.specBars[i] += (target - previous) * (this.isPlaying ? 0.22 : 0.12);
+          if (Math.abs(target - this.specBars[i]) < 0.002) {
+            this.specBars[i] = target;
+          }
           if (this.specBars[i] !== previous) moving = true;
           const bh = Math.max(3, this.specBars[i] * (h - 4));
           const x = i * (barW + gap);
           const y = h - bh;
-          ctx.fillStyle = this.specBars[i] > 0.56 ? accentColor : goldColor;
-          ctx.beginPath();
-          ctx.roundRect(x, y, barW, bh, 2);
-          ctx.fill();
+          if (this.specBars[i] > 0.56) {
+            accentPath.roundRect(x, y, barW, bh, 2);
+            hasAccent = true;
+          } else {
+            goldPath.roundRect(x, y, barW, bh, 2);
+            hasGold = true;
+          }
+        }
+        if (hasGold) {
+          ctx.fillStyle = goldColor;
+          ctx.fill(goldPath);
+        }
+        if (hasAccent) {
+          ctx.fillStyle = accentColor;
+          ctx.fill(accentPath);
         }
       }
       // Let the original decay run until another step would produce exactly the same state.
@@ -600,7 +655,6 @@ export class VinylPlayerEngine {
     if (this.trackArtistEl) this.trackArtistEl.textContent = track.artist;
     if (track.pic) {
       this.coverImgs.forEach((img) => (img.src = track.pic));
-      if (this.auraImg) this.auraImg.src = track.pic;
     }
     if (this.miniTitle) this.miniTitle.textContent = track.name;
     if (this.miniSub) this.miniSub.textContent = track.artist;
@@ -617,17 +671,24 @@ export class VinylPlayerEngine {
       this.lyricFullListEl.innerHTML = `<div class="lyrics-empty">歌词载入中…</div>`;
     }
 
-    this.audio.src = track.url;
-    this.audio.playbackRate = this.rpm45 ? 1.12 : 1.0;
-    this.audio.load();
+    const modalOpen = this.modal.classList.contains("is-open");
+    if (autoPlay || modalOpen) {
+      this.pendingTrackHydrate = false;
+      if (this.auraImg && track.pic) this.auraImg.src = track.pic;
+      this.audio.src = track.url;
+      this.audio.playbackRate = this.rpm45 ? 1.12 : 1.0;
+      this.audio.load();
+      if (track.lrc) {
+        this.loadLyrics(track.lrc, this.currentIdx);
+      } else {
+        this.renderImmersiveLyrics();
+      }
+    } else {
+      this.pendingTrackHydrate = true;
+    }
+
     this.highlightActiveRow();
     this.updateTonearmAngle(0);
-
-    if (track.lrc) {
-      this.loadLyrics(track.lrc, this.currentIdx);
-    } else {
-      this.renderImmersiveLyrics();
-    }
 
     if (autoPlay) {
       this.play();
@@ -672,6 +733,7 @@ export class VinylPlayerEngine {
       await this.loadPlaylist(this.playlistId);
       if (!this.tracks.length) return;
     }
+    this.hydratePendingTrack();
     if (!this.audio.src) {
       this.selectTrack(this.currentIdx, false);
     }
@@ -772,15 +834,10 @@ export class VinylPlayerEngine {
     const xform =
       mid > 0.005 ? `rotate(${(mid * 9).toFixed(2)}deg) scale(${(1 - mid * 0.08).toFixed(3)})` : "";
 
-    const btns = [this.playBtn, this.miniPlayBtn];
-    for (const btn of btns) {
-      if (!btn) continue;
-      const svg = btn.querySelector<SVGSVGElement>(".play-morph-svg");
-      const a = btn.querySelector<SVGPathElement>("[data-morph-a]");
-      const b = btn.querySelector<SVGPathElement>("[data-morph-b]");
-      if (a) a.setAttribute("d", pathA);
-      if (b) b.setAttribute("d", pathB);
-      if (svg) svg.style.transform = xform;
+    for (const node of this.morphTargets) {
+      if (node.a) node.a.setAttribute("d", pathA);
+      if (node.b) node.b.setAttribute("d", pathB);
+      if (node.svg) node.svg.style.transform = xform;
     }
   }
 
@@ -930,14 +987,9 @@ export class VinylPlayerEngine {
 
     this.audio.addEventListener("timeupdate", () => {
       const cur = this.audio.currentTime;
-      const dur = this.audio.duration || 0;
-      if (this.curTimeEl) this.curTimeEl.textContent = formatTime(cur);
-      if (this.progressBar && dur > 0) {
-        const ratio = cur / dur;
-        this.progressBar.value = String(Math.round(ratio * 1000));
-        this.progressBar.style.setProperty("--prog", `${(ratio * 100).toFixed(1)}%`);
-        this.updateTonearmAngle(ratio);
-        this.syncWakeProgress(ratio);
+      const modalOpen = this.modal.classList.contains("is-open");
+      if (modalOpen) {
+        this.syncTimeProgressUi();
       }
 
       if (this.lyrics.length > 0) {
@@ -948,18 +1000,19 @@ export class VinylPlayerEngine {
         }
         if (found !== this.activeLyricIdx && found >= 0) {
           this.activeLyricIdx = found;
-          if (this.lyricCurEl) this.lyricCurEl.textContent = this.lyrics[found].text;
-          if (this.lyricNextEl) this.lyricNextEl.textContent = this.lyrics[found + 1]?.text || "";
           if (this.miniSub && this.isPlaying) {
             this.miniSub.textContent = this.lyrics[found].text;
           }
-          // Highlight and smoothly center active line inside Immersive Lyrics view
-          if (this.lyricFullListEl) {
-            const rows = this.lyricFullListEl.querySelectorAll<HTMLElement>(".lrc-line");
-            rows.forEach((el, idx) => el.classList.toggle("is-current", idx === found));
-            const activeEl = rows[found];
-            if (activeEl && this.lyricFullListEl.offsetParent) {
-              activeEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          if (modalOpen) {
+            if (this.lyricCurEl) this.lyricCurEl.textContent = this.lyrics[found].text;
+            if (this.lyricNextEl) this.lyricNextEl.textContent = this.lyrics[found + 1]?.text || "";
+            if (this.lyricFullListEl) {
+              const rows = this.lyricFullListEl.querySelectorAll<HTMLElement>(".lrc-line");
+              rows.forEach((el, idx) => el.classList.toggle("is-current", idx === found));
+              const activeEl = rows[found];
+              if (activeEl && this.lyricFullListEl.offsetParent) {
+                activeEl.scrollIntoView({ behavior: "smooth", block: "center" });
+              }
             }
           }
         }
@@ -1103,11 +1156,7 @@ export class VinylPlayerEngine {
       }
     });
 
-    // Hanging LP sleeve direct Play/Pause toggle button
-    this.miniPlayBtn?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.togglePlay();
-    });
+    // Mini toggle click is delegated via studio-main.ts to avoid duplicate toggles on lazy init
 
     // Custom NetEase playlist switcher
     this.modal.querySelector("[data-toggle-playlist-switch]")?.addEventListener("click", () => {

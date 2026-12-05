@@ -438,8 +438,9 @@ export class BookEngine {
     this.measureBox.innerHTML = "";
     this.measureBox.appendChild(sandbox);
 
-    const src = document.createElement("div");
-    src.innerHTML = post.html;
+    const tpl = document.createElement("template");
+    tpl.innerHTML = post.html;
+    const src = tpl.content;
 
     const queue: Node[] = [];
     // Insert Chapter Opener header block first
@@ -468,7 +469,31 @@ export class BookEngine {
     const chunks: string[] = [];
     const safeH = pageH - 12;
 
+    // Single-pass height pre-measurement to avoid per-paragraph forced scrollHeight layouts
+    const estHeights: number[] = new Array(queue.length).fill(28);
+    if (queue.length > 0) {
+      const mFrag = document.createDocumentFragment();
+      for (let k = 0; k < queue.length; k++) {
+        const probe = queue[k].cloneNode(true);
+        if (probe instanceof HTMLElement && probe.querySelector("img")) {
+          this.stampMeasureImageSizes(probe, pageW, imgMaxH);
+        }
+        mFrag.appendChild(probe);
+      }
+      sandbox.appendChild(mFrag);
+      let elIdx = 0;
+      for (let k = 0; k < queue.length; k++) {
+        if (queue[k] instanceof HTMLElement) {
+          const el = sandbox.children[elIdx++] as HTMLElement | undefined;
+          estHeights[k] = el ? el.offsetHeight : 28;
+        }
+      }
+      sandbox.innerHTML = "";
+    }
+
+    let runningH = 0;
     const flushPage = () => {
+      runningH = 0;
       sandbox.querySelectorAll<HTMLImageElement>("img[data-measure-sized]").forEach((img) => {
         img.style.removeProperty("width");
         img.style.removeProperty("height");
@@ -483,18 +508,27 @@ export class BookEngine {
     let i = 0;
     while (i < queue.length) {
       const node = queue[i].cloneNode(true);
+      const isFigure = node instanceof HTMLElement && node.classList.contains("book-figure");
       if (node instanceof HTMLElement && node.querySelector("img")) {
         this.stampMeasureImageSizes(node, pageW, imgMaxH);
       }
       sandbox.appendChild(node);
 
-      if (sandbox.scrollHeight <= safeH) {
+      runningH += (estHeights[i] || 28) + 14;
+      if (!isFigure && runningH < safeH - 28 && i + 1 < queue.length) {
+        i++;
+        continue;
+      }
+
+      const measuredH = sandbox.scrollHeight;
+      if (measuredH <= safeH) {
+        runningH = measuredH;
         i++;
         continue;
       }
 
       // Overflowed! Capture exact overflow delta (includes real margin collapse & caption wrap)
-      const firstOverBy = sandbox.scrollHeight - safeH;
+      const firstOverBy = measuredH - safeH;
       sandbox.removeChild(node);
 
       // Smart remaining-space adaptive photo fit: keep an illustration paired below its text
@@ -553,6 +587,7 @@ export class BookEngine {
           }
           flushPage();
           queue.splice(i, 0, lastEl);
+          estHeights.splice(i, 0, 80);
           continue;
         }
       }
@@ -604,6 +639,7 @@ export class BookEngine {
           nextP.classList.add("no-indent");
           nextP.textContent = rest;
           queue[i] = nextP;
+          estHeights[i] = 9999;
         } else {
           i++;
         }
@@ -940,11 +976,11 @@ export class BookEngine {
       );
     }
 
-    // Dynamic stacked paper fore-edge thickness
+    // Dynamic stacked paper fore-edge thickness (GPU scaleX, zero layout)
     const leftThickness = Math.round(3 + pct * 9);
     const rightThickness = Math.round(3 + (1 - pct) * 9);
-    this.leftEdge.style.width = `${leftThickness}px`;
-    this.rightEdge.style.width = `${rightThickness}px`;
+    this.leftEdge.style.transform = `scaleX(${(leftThickness / 12).toFixed(3)})`;
+    this.rightEdge.style.transform = `scaleX(${(rightThickness / 12).toFixed(3)})`;
 
     // Track active slug for share button
     this.activeSlug = right?.slug || left?.slug || this.posts[0]?.slug || "";
@@ -1195,6 +1231,13 @@ export class BookEngine {
   }
 
   private async mountWalineInBook(slug: string): Promise<void> {
+    if (!document.getElementById("studio-waline-css")) {
+      const link = document.createElement("link");
+      link.id = "studio-waline-css";
+      link.rel = "stylesheet";
+      link.href = "https://cdn.jsdelivr.net/npm/@waline/client@3/dist/waline.css";
+      document.head.appendChild(link);
+    }
     const mount = this.modal.querySelector<HTMLElement>("#book-waline-mount");
     if (!mount || !this.walineServerUrl) {
       if (mount) mount.innerHTML = `<div class="waline-loading-note">评论区暂未开启。</div>`;
@@ -1331,7 +1374,8 @@ export class BookEngine {
       leaf.style.opacity = Math.max(0, Math.min(1, fadeOut)).toFixed(3);
       if (frontShade) frontShade.style.setProperty("--shade", (softLift * 0.38).toFixed(3));
       if (frontSheen) {
-        frontSheen.style.setProperty("--sheen-pos", `${(88 - p * 76).toFixed(1)}%`);
+        const crestFrac = 0.88 - p * 0.76;
+        frontSheen.style.setProperty("--sheen-x", `${((crestFrac - 1) * 50).toFixed(2)}%`);
         frontSheen.style.opacity = (softLift * 0.72).toFixed(3);
       }
       this.castRight.style.opacity = (softLift * 0.42).toFixed(3);
@@ -1349,14 +1393,14 @@ export class BookEngine {
     const phase = dir === 1 ? p : 1 - p; // 0 = resting right, 0.5 = vertical, 1 = resting left
     if (frontSheen) {
       const frontPhase = Math.min(1, phase * 2);
-      const crestX = 88 - frontPhase * 76;
-      frontSheen.style.setProperty("--sheen-pos", `${crestX.toFixed(1)}%`);
+      const crestFrac = 0.88 - frontPhase * 0.76;
+      frontSheen.style.setProperty("--sheen-x", `${((crestFrac - 1) * 50).toFixed(2)}%`);
       frontSheen.style.opacity = (Math.sin(frontPhase * Math.PI) * 0.88 * flexFactor).toFixed(3);
     }
     if (backSheen) {
       const backPhase = Math.max(0, (phase - 0.5) * 2);
-      const crestX = 12 + backPhase * 76;
-      backSheen.style.setProperty("--sheen-pos", `${crestX.toFixed(1)}%`);
+      const crestFrac = 0.12 + backPhase * 0.76;
+      backSheen.style.setProperty("--sheen-x", `${((crestFrac - 1) * 50).toFixed(2)}%`);
       backSheen.style.opacity = (Math.sin(backPhase * Math.PI) * 0.88 * flexFactor).toFixed(3);
     }
 

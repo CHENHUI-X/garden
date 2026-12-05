@@ -1,38 +1,24 @@
 /**
  * CHENHUI Studio Homepage Main Orchestrator (Performance-tuned Single-rAF Build).
  * - Single unified requestAnimationFrame loop driving Canvas clothesline + dust + magnetic cursor.
- * - Pre-baked static 128x128 paper grain PNG tile (eliminates 60fps SVG feTurbulence + mix-blend-mode).
- * - Pure GPU-composited FLIP transform modal open/close (eliminates software clip-path repaints).
- * - Pointer target caching (avoids redundant closest() DOM walks on 120Hz+ pointermove).
+ * - Pre-baked static 128x128 paper grain PNG tile in CSS (zero runtime canvas or SVG lag).
+ * - Pure GPU-composited FLIP transform modal open/close & lazy code-split Book/Vinyl engines.
+ * - Pointer target & rect caching (avoids redundant closest()/getBoundingClientRect() walks).
  */
 import { StudioSound } from "./studio-sound";
 import { ClotheslineEngine } from "./clothesline-physics";
-import { BookEngine } from "./book-engine";
-import { VinylPlayerEngine } from "./vinyl-player";
+import type { BookEngine } from "./book-engine";
+import type { VinylPlayerEngine } from "./vinyl-player";
 import { setRollingText, rollStatNumber } from "./rolling-digits";
-import { initGazeAvatars } from "./gaze-avatar";
+import { initGazeAvatars, setGazeAvatarsPaused } from "./gaze-avatar";
 
-/** Generate a tiny static noise PNG once so paper grain costs ~0ms/frame on GPU */
-function installFastPaperGrain(): void {
-  const el = document.querySelector<HTMLElement>(".paper-grain");
-  if (!el) return;
-  const size = 128;
-  const c = document.createElement("canvas");
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext("2d");
-  if (!ctx) return;
-  const img = ctx.createImageData(size, size);
-  const data = img.data;
-  for (let i = 0; i < data.length; i += 4) {
-    const v = (Math.random() * 255) | 0;
-    data[i] = v > 128 ? 115 : 85;
-    data[i + 1] = v > 128 ? 105 : 78;
-    data[i + 2] = v > 128 ? 92 : 68;
-    data[i + 3] = (Math.random() * 18) | 0;
-  }
-  ctx.putImageData(img, 0, 0);
-  el.style.backgroundImage = `url(${c.toDataURL("image/png")})`;
+function ensureWalineCss(): void {
+  if (document.getElementById("studio-waline-css")) return;
+  const link = document.createElement("link");
+  link.id = "studio-waline-css";
+  link.rel = "stylesheet";
+  link.href = "https://cdn.jsdelivr.net/npm/@waline/client@3/dist/waline.css";
+  document.head.appendChild(link);
 }
 
 function initStudio(): void {
@@ -41,8 +27,7 @@ function initStudio(): void {
   const bookModal = document.getElementById("modal-book");
   if (!stage || !ropeCanvas || !bookModal) return;
 
-  installFastPaperGrain();
-  initGazeAvatars();
+  initGazeAvatars(stage);
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -128,11 +113,43 @@ function initStudio(): void {
   }
 
   // ==========================================================================
-  // 2. Engines: Book Reader + Verlet Canvas Clothesline
+  // 2. Lazy Engines: Code-split Book Reader & Vinyl Player + Canvas Clothesline
   // ==========================================================================
-  const book = new BookEngine(bookModal, sound);
   const vinylModal = document.getElementById("modal-vinyl");
-  const vinyl = vinylModal ? new VinylPlayerEngine(vinylModal, sound) : null;
+  let bookInst: BookEngine | null = null;
+  let bookPromise: Promise<BookEngine> | null = null;
+  let vinylInst: VinylPlayerEngine | null = null;
+  let vinylPromise: Promise<VinylPlayerEngine | null> | null = null;
+
+  const ensureBook = (): Promise<BookEngine> => {
+    if (bookInst) return Promise.resolve(bookInst);
+    if (!bookPromise) {
+      bookPromise = import("./book-engine").then(({ BookEngine: BookCls }) => {
+        bookInst = new BookCls(bookModal, sound);
+        return bookInst;
+      });
+    }
+    return bookPromise;
+  };
+
+  const ensureVinyl = (): Promise<VinylPlayerEngine | null> => {
+    if (!vinylModal) return Promise.resolve(null);
+    if (vinylInst) return Promise.resolve(vinylInst);
+    if (!vinylPromise) {
+      vinylPromise = import("./vinyl-player").then(({ VinylPlayerEngine: VinylCls }) => {
+        vinylInst = new VinylCls(vinylModal, sound);
+        return vinylInst;
+      });
+    }
+    return vinylPromise;
+  };
+
+  document.querySelector<HTMLButtonElement>("[data-mini-toggle]")?.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    const v = await ensureVinyl();
+    v?.togglePlay();
+  });
+
   let activeModal: HTMLElement | null = null;
   let returnToModalKey: string | null = null;
   let lastTriggerEl: HTMLElement | null = null;
@@ -263,11 +280,26 @@ function initStudio(): void {
       tiltRaf = requestAnimationFrame(stepTilt);
     };
 
+    let dossierRect: DOMRect | null = null;
     if (finePointer && !reducedMotion) {
+      dossierCard.addEventListener(
+        "pointerenter",
+        () => {
+          dossierRect = dossierCard.getBoundingClientRect();
+        },
+        { passive: true }
+      );
+      window.addEventListener(
+        "resize",
+        () => {
+          dossierRect = null;
+        },
+        { passive: true }
+      );
       dossierCard.addEventListener(
         "pointermove",
         (e) => {
-          const r = dossierCard.getBoundingClientRect();
+          const r = dossierRect || (dossierRect = dossierCard.getBoundingClientRect());
           if (r.width <= 0 || r.height <= 0) return;
           const nx = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
           const ny = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
@@ -324,6 +356,7 @@ function initStudio(): void {
     activeModal = modal;
     lastTriggerEl = sourceEl || null;
     clothesline.setPaused(true);
+    setGazeAvatarsPaused(stage, true);
     setCursorState("default");
     sound.sheetSlide(true);
 
@@ -331,17 +364,27 @@ function initStudio(): void {
     modal.setAttribute("aria-hidden", "false");
 
     if (key === "book") {
-      book.rebuild(false);
-      if (slug) book.openChapterBySlug(slug);
+      void ensureBook().then((b) => {
+        if (activeModal === bookModal) {
+          b.rebuild(false);
+          if (slug) b.openChapterBySlug(slug);
+        }
+      });
     } else if (key === "about") {
+      initGazeAvatars(modal);
+      setGazeAvatarsPaused(modal, false);
       runCountUp(modal);
     } else if (key === "search") {
+      ensureSearchReady();
       const input = document.getElementById("studio-search-input") as HTMLInputElement | null;
       setTimeout(() => input?.focus(), 60);
     } else if (key === "vinyl") {
-      vinyl?.ensureLoaded();
+      void ensureVinyl().then((v) => {
+        v?.ensureLoaded();
+        v?.syncMiniDockVisibility();
+      });
     }
-    vinyl?.syncMiniDockVisibility();
+    vinylInst?.syncMiniDockVisibility();
 
     if (reducedMotion) {
       modalAnimating = false;
@@ -383,8 +426,10 @@ function initStudio(): void {
       anim.cancel();
       modalAnimating = false;
       if (key === "book") {
-        book.rebuild(true);
-        if (slug) book.openChapterBySlug(slug);
+        void ensureBook().then((b) => {
+          b.rebuild(true);
+          if (slug) b.openChapterBySlug(slug);
+        });
       }
     };
   }
@@ -398,6 +443,9 @@ function initStudio(): void {
     const finish = () => {
       modal.classList.remove("is-open");
       modal.setAttribute("aria-hidden", "true");
+      if (modal === modalMap.about) {
+        setGazeAvatarsPaused(modal, true);
+      }
       activeModal = null;
       modalAnimating = false;
 
@@ -406,14 +454,15 @@ function initStudio(): void {
         bookModal.classList.add("is-open");
         bookModal.setAttribute("aria-hidden", "false");
         activeModal = bookModal;
-        vinyl?.syncMiniDockVisibility();
+        vinylInst?.syncMiniDockVisibility();
         return;
       }
 
       clothesline.setPaused(false);
+      setGazeAvatarsPaused(stage, false);
       clothesline.sendBreezeWave(0.5);
       wakeMainLoop();
-      vinyl?.syncMiniDockVisibility();
+      vinylInst?.syncMiniDockVisibility();
       if (window.location.search) {
         try {
           window.history.replaceState(null, "", "/");
@@ -491,10 +540,10 @@ function initStudio(): void {
     if (activeModal === bookModal) {
       if (e.key === "ArrowRight" || e.key === "PageDown") {
         e.preventDefault();
-        book.step(1);
+        bookInst?.step(1);
       } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
         e.preventDefault();
-        book.step(-1);
+        bookInst?.step(-1);
       }
       return;
     }
@@ -522,7 +571,7 @@ function initStudio(): void {
     const lbl = themeBtn?.querySelector<HTMLElement>(".ctrl-label");
     if (lbl) lbl.textContent = isDark ? "台灯" : "晴日";
     clothesline.syncTheme();
-    vinyl?.syncMiniDockVisibility();
+    vinylInst?.syncMiniDockVisibility();
   };
   syncThemeBtn();
 
@@ -622,26 +671,32 @@ function initStudio(): void {
 
   const clockEl = document.getElementById("live-clock");
   const daysEl = document.getElementById("live-days");
+  const FOUNDED_MS = new Date("2026-05-01T00:00:00+08:00").getTime();
+  const cnTimeFmt = (() => {
+    try {
+      return new Intl.DateTimeFormat("zh-CN", {
+        timeZone: "Asia/Shanghai",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      });
+    } catch {
+      return null;
+    }
+  })();
   const updateTime = () => {
     if (clockEl) {
       let timeText = "";
-      try {
-        const fmt = new Intl.DateTimeFormat("zh-CN", {
-          timeZone: "Asia/Shanghai",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        });
-        timeText = fmt.format(new Date());
-      } catch {
+      if (cnTimeFmt) {
+        timeText = cnTimeFmt.format(new Date());
+      } else {
         const d = new Date();
         timeText = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
       }
       setRollingText(clockEl, timeText, { staggerMs: 28 });
     }
     if (daysEl) {
-      const founded = new Date("2026-05-01T00:00:00+08:00").getTime();
-      const diff = Math.max(1, Math.floor((Date.now() - founded) / 86400000) + 1);
+      const diff = Math.max(1, Math.floor((Date.now() - FOUNDED_MS) / 86400000) + 1);
       setRollingText(daysEl, String(diff), { staggerMs: 28 });
       const statDays = document.getElementById("stat-days-num");
       if (statDays) statDays.dataset.countTarget = String(diff);
@@ -668,6 +723,7 @@ function initStudio(): void {
       sound.clipClick();
 
       if (opening && !slot.dataset.loaded && walineUrl) {
+        ensureWalineCss();
         slot.innerHTML = `<p style="font-size:12px;color:var(--muted)">评论加载中...</p>`;
         try {
           if (!walineModPromise) {
@@ -849,13 +905,7 @@ function initStudio(): void {
   }
 
   let searchData: { posts: SearchPost[]; murmurs: SearchMurmur[] } = { posts: [], murmurs: [] };
-  if (searchDataEl?.textContent) {
-    try {
-      searchData = JSON.parse(searchDataEl.textContent);
-    } catch {
-      // ignore
-    }
-  }
+  let searchReady = false;
 
   const esc = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -945,8 +995,23 @@ function initStudio(): void {
     });
   };
 
-  renderSearch("");
-  searchInput?.addEventListener("input", () => renderSearch(searchInput.value));
+  function ensureSearchReady(): void {
+    if (searchReady) return;
+    searchReady = true;
+    if (searchDataEl?.textContent) {
+      try {
+        searchData = JSON.parse(searchDataEl.textContent);
+      } catch {
+        // ignore
+      }
+    }
+    renderSearch(searchInput?.value || "");
+  }
+
+  searchInput?.addEventListener("input", () => {
+    ensureSearchReady();
+    renderSearch(searchInput.value);
+  });
 
   // Auto-open modal when arriving via deep link (/?open=murmur, /posts/..., /about, etc.)
   const params = new URLSearchParams(window.location.search);
