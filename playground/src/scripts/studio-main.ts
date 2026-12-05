@@ -441,6 +441,9 @@ function initStudio(): void {
     sound.sheetSlide(false);
 
     const finish = () => {
+      if (modal === bookModal) {
+        bookInst?.cancelActiveTurn();
+      }
       modal.classList.remove("is-open");
       modal.setAttribute("aria-hidden", "true");
       if (modal === modalMap.about) {

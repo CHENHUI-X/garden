@@ -95,6 +95,8 @@ export class BookEngine {
 
   // Interactive drag state
   private dragActive = false;
+  private dragPointerId = -1;
+  private activeFlipRaf = 0;
   private dragDir: 1 | -1 | 0 = 0;
   private dragStartX = 0;
   private dragStartY = 0;
@@ -237,8 +239,32 @@ export class BookEngine {
     }
   }
 
+  /** Cancel any in-flight drag curl or 3D page flip and clean up temporary overlays */
+  public cancelActiveTurn(): void {
+    if (this.activeFlipRaf) {
+      cancelAnimationFrame(this.activeFlipRaf);
+      this.activeFlipRaf = 0;
+    }
+    this.isTurning = false;
+    this.dragActive = false;
+    this.dragPointerId = -1;
+    this.dragDir = 0;
+    this.dragProgress = 0;
+    this.dragBiasY = 0;
+    this.dragCurl = null;
+    this.dragLeaf = null;
+    this.stage.classList.remove("is-dragging-page");
+    this.shell.querySelectorAll(".curl-stage, .flip-leaf").forEach((el) => el.remove());
+    this.castLeft.style.opacity = "0";
+    this.castLeft.style.transform = "";
+    this.castRight.style.opacity = "0";
+    this.castRight.style.transform = "";
+    if (this.ribbon) this.ribbon.style.transform = "";
+  }
+
   /** Build / rebuild pages whenever book opens or viewport/font size changes */
   public rebuild(preserveRatio = false): void {
+    this.cancelActiveTurn();
     const prevTotal = Math.max(1, this.totalSpreads() - 1);
     const ratio = preserveRatio ? this.spreadIndex / prevTotal : 0;
 
@@ -930,6 +956,9 @@ export class BookEngine {
   }
 
   private renderCurrentSpread(): void {
+    if (!this.isTurning && !this.dragCurl && !this.dragLeaf) {
+      this.shell.querySelectorAll(".curl-stage, .flip-leaf").forEach((el) => el.remove());
+    }
     const { left, right } = this.getSpreadPages(this.spreadIndex);
     const isClosed = !this.isMobile && this.spreadIndex === 0;
     this.shell.classList.toggle("is-closed", isClosed);
@@ -1299,6 +1328,7 @@ export class BookEngine {
 
   /** Jump directly to a post chapter by its Astro slug (used by Search & /posts/* deep links) */
   public openChapterBySlug(slug: string): void {
+    this.cancelActiveTurn();
     const idx = this.posts.findIndex((p) => p.slug === slug);
     const pageIdx = idx >= 0 ? (this.chapterStartPage[idx] ?? 3) : 2;
     this.spreadIndex = this.pageIndexToSpread(pageIdx);
@@ -1652,6 +1682,8 @@ export class BookEngine {
       const startTs = performance.now();
 
       const frame = (now: number) => {
+        this.activeFlipRaf = 0;
+        if (!this.isTurning) return;
         const raw = Math.min(1, (now - startTs) / duration);
         const eased = this.softPaperEase(raw);
         const p = initialProgress + (1 - initialProgress) * eased;
@@ -1666,7 +1698,7 @@ export class BookEngine {
         }
 
         if (raw < 1) {
-          requestAnimationFrame(frame);
+          this.activeFlipRaf = requestAnimationFrame(frame);
         } else {
           rig!.root.remove();
           if (this.ribbon) this.ribbon.style.transform = "";
@@ -1676,7 +1708,7 @@ export class BookEngine {
         }
       };
 
-      requestAnimationFrame(frame);
+      this.activeFlipRaf = requestAnimationFrame(frame);
       return;
     }
 
@@ -1705,6 +1737,8 @@ export class BookEngine {
     const startTs = performance.now();
 
     const frame = (now: number) => {
+      this.activeFlipRaf = 0;
+      if (!this.isTurning) return;
       const raw = Math.min(1, (now - startTs) / duration);
       const eased = this.softPaperEase(raw);
       const p = initialProgress + (1 - initialProgress) * eased;
@@ -1717,7 +1751,7 @@ export class BookEngine {
       }
 
       if (raw < 1) {
-        requestAnimationFrame(frame);
+        this.activeFlipRaf = requestAnimationFrame(frame);
       } else {
         leaf!.remove();
         this.castLeft.style.opacity = "0";
@@ -1731,7 +1765,7 @@ export class BookEngine {
       }
     };
 
-    requestAnimationFrame(frame);
+    this.activeFlipRaf = requestAnimationFrame(frame);
   }
 
   /** Smooth elastic lay-back when user releases a partial paper drag before threshold */
@@ -1740,20 +1774,22 @@ export class BookEngine {
     const duration = Math.max(160, Math.round(280 * Math.max(0.25, fromProgress)));
     const startTs = performance.now();
     const frame = (now: number) => {
+      this.activeFlipRaf = 0;
+      if (!this.isTurning) return;
       const raw = Math.min(1, (now - startTs) / duration);
       const eased = 1 - Math.pow(1 - raw, 3);
       const p = fromProgress * (1 - eased);
       const curlS = rig.reversePlay ? 1 - p : p;
       this.updateCurlRig(rig, curlS, biasY * (1 - eased));
       if (raw < 1) {
-        requestAnimationFrame(frame);
+        this.activeFlipRaf = requestAnimationFrame(frame);
       } else {
         rig.root.remove();
         this.isTurning = false;
         this.renderCurrentSpread();
       }
     };
-    requestAnimationFrame(frame);
+    this.activeFlipRaf = requestAnimationFrame(frame);
   }
 
   private bindControls(): void {
@@ -1857,9 +1893,10 @@ export class BookEngine {
 
     // Real-time Drag / Touch Swipe to peel flexible paper corner live under pointer!
     this.stage.addEventListener("pointerdown", (e) => {
-      if (this.isTurning || this.reducedMotion) return;
+      if (!e.isPrimary || this.dragActive || this.isTurning || this.reducedMotion) return;
       if ((e.target as HTMLElement).closest("button, a, input, textarea, #book-waline-mount, .toc-entry, .book-figure, .page-body img")) return;
       this.dragActive = true;
+      this.dragPointerId = e.pointerId;
       this.dragDir = 0;
       this.dragStartX = e.clientX;
       this.dragStartY = e.clientY;
@@ -1867,8 +1904,16 @@ export class BookEngine {
       this.dragBiasY = 0;
     });
 
+    this.stage.addEventListener(
+      "touchmove",
+      (e) => {
+        if (this.dragDir !== 0) e.preventDefault();
+      },
+      { passive: false }
+    );
+
     window.addEventListener("pointermove", (e) => {
-      if (!this.dragActive || this.isTurning) return;
+      if (!this.dragActive || this.isTurning || e.pointerId !== this.dragPointerId) return;
       const dx = e.clientX - this.dragStartX;
       const dy = e.clientY - this.dragStartY;
       if (this.dragDir === 0) {
@@ -1877,9 +1922,15 @@ export class BookEngine {
         const target = this.spreadIndex + wantedDir;
         if (target < 0 || target >= this.totalSpreads()) {
           this.dragActive = false;
+          this.dragPointerId = -1;
           return;
         }
         this.dragDir = wantedDir;
+        try {
+          this.stage.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
         this.stage.classList.add("is-dragging-page");
         window.getSelection()?.removeAllRanges();
         const cur = this.getSpreadPages(this.spreadIndex);
@@ -1948,9 +1999,17 @@ export class BookEngine {
       }
     });
 
-    window.addEventListener("pointerup", () => {
+    const finishDrag = (cancelled: boolean) => {
       if (!this.dragActive) return;
+      try {
+        if (this.dragPointerId >= 0 && this.stage.hasPointerCapture?.(this.dragPointerId)) {
+          this.stage.releasePointerCapture(this.dragPointerId);
+        }
+      } catch {
+        // ignore
+      }
       this.dragActive = false;
+      this.dragPointerId = -1;
       this.stage.classList.remove("is-dragging-page");
       if ((!this.dragLeaf && !this.dragCurl) || this.dragDir === 0) return;
 
@@ -1965,13 +2024,13 @@ export class BookEngine {
       this.justDraggedUntil = performance.now() + 220;
 
       if (curl) {
-        if (p > 0.16) {
+        if ((!cancelled && p > 0.16) || (cancelled && p > 0.34)) {
           this.animateFlip(this.spreadIndex, this.spreadIndex + dir, dir, p, undefined, curl, biasY);
         } else {
           this.settleCancelledCurl(curl, p, biasY);
         }
       } else if (leaf) {
-        if (p > 0.22) {
+        if ((!cancelled && p > 0.22) || (cancelled && p > 0.36)) {
           this.animateFlip(this.spreadIndex, this.spreadIndex + dir, dir, p, leaf);
         } else {
           leaf.remove();
@@ -1982,6 +2041,16 @@ export class BookEngine {
           this.renderCurrentSpread();
         }
       }
+    };
+
+    window.addEventListener("pointerup", (e) => {
+      if (e.pointerId === this.dragPointerId) finishDrag(false);
+    });
+    window.addEventListener("pointercancel", (e) => {
+      if (e.pointerId === this.dragPointerId) finishDrag(true);
+    });
+    window.addEventListener("blur", () => {
+      if (this.dragActive) finishDrag(true);
     });
 
     // Wheel page turning when book is open (avoid hijacking inner scroll containers)

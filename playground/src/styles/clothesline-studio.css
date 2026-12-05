@@ -2644,6 +2644,7 @@ html.dark .social-chip {
   perspective: 6000px;
   perspective-origin: 50% 50%;
   overflow: hidden;
+  touch-action: pan-y;
   user-select: none;
 }
 
@@ -2692,6 +2693,7 @@ html.dark .social-chip {
   height: var(--book-h);
   position: relative;
   transform-style: preserve-3d;
+  touch-action: pan-y;
   transition: transform 0.82s cubic-bezier(0.37, 0, 0.22, 1);
 }
 
@@ -3316,6 +3318,10 @@ html.dark .curl-stage.is-mirror .curl-back-sheen {
   transform: scaleX(-1);
   opacity: 0.13;
   pointer-events: none;
+}
+
+.book-stage.is-dragging-page {
+  touch-action: none;
 }
 
 .book-stage.is-dragging-page,
