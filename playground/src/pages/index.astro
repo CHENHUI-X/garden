@@ -1,13 +1,19 @@
 ---
+import { getImage } from "astro:assets";
 import { getCollection } from "astro:content";
 import avatarImg from "../assets/avatar.png";
 import vinylSleeveImg from "../assets/vinyl-sleeve-cover.jpg";
 import { MUSIC_CONFIG } from "../config/music";
 import "../styles/clothesline-studio.css";
-import "../styles/vinyl-hifi.css";
 import BookReaderModal from "../components/studio/BookReaderModal.astro";
 import StudioModals from "../components/studio/StudioModals.astro";
 import VinylPlayerModal from "../components/studio/VinylPlayerModal.astro";
+
+const [avatarWebp, vinylSleeveWebp, vinylLabelWebp] = await Promise.all([
+  getImage({ src: avatarImg, width: 480, format: "webp", quality: 86 }),
+  getImage({ src: vinylSleeveImg, width: 360, format: "webp", quality: 84 }),
+  getImage({ src: vinylSleeveImg, width: 128, format: "webp", quality: 82 }),
+]);
 
 // 1. Live posts collection (automatically syncs every new .md post into the 3D Book!)
 const postEntries = (
@@ -154,7 +160,7 @@ if (friendsEntry?.body) {
     const rawAvatar = imgMatch?.[1] || "";
     const safeAvatar =
       !rawAvatar || rawAvatar.endsWith(".ico")
-        ? avatarImg.src
+        ? avatarWebp.src
         : rawAvatar;
     friends.push({
       href,
@@ -182,7 +188,8 @@ const murmurBriefs = murmurs.map((m) => ({
   excerpt: m.rawText,
 }));
 
-const studioFonts = "https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&family=Inter+Tight:wght@500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Noto+Serif+SC:wght@400;600;700&display=swap";
+const studioFonts = "https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Noto+Serif+SC:wght@400;600&display=swap";
+const caveatFont = "https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&text=CHENHUI&display=swap";
 
 const searchIndex = {
   posts: renderedPosts.map((p) => ({
@@ -209,6 +216,8 @@ const searchIndex = {
     <title>CHENHUI · 随想</title>
     <meta name="description" content="记录日常的碎碎念、读书感悟和胡思乱想 — CHENHUI 的个人纸间博客" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preload" as="image" href={avatarWebp.src} fetchpriority="high" />
+    <link rel="preload" as="image" href={vinylSleeveWebp.src} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -217,13 +226,16 @@ const searchIndex = {
       media="print"
       onload="this.media='all'"
     />
-    <noscript><link rel="stylesheet" href={studioFonts} /></noscript>
     <link
       rel="stylesheet"
-      href="https://unpkg.com/@waline/client@3/dist/waline.css"
+      href={caveatFont}
       media="print"
       onload="this.media='all'"
     />
+    <noscript>
+      <link rel="stylesheet" href={studioFonts} />
+      <link rel="stylesheet" href={caveatFont} />
+    </noscript>
     <!-- Anti-FOUC theme bootstrap before first paint -->
     <script is:inline>
       (function () {
@@ -466,11 +478,12 @@ const searchIndex = {
               <div class="card-sheen" aria-hidden="true"></div>
               <span class="polaroid-tape">INFJ · 99</span>
               <div class="polaroid-photo">
-                <img src={avatarImg.src} alt="CHENHUI 的头像拍立得" width="240" height="240" draggable="false" />
+                <img src={avatarWebp.src} alt="CHENHUI 的头像拍立得" width="240" height="240" fetchpriority="high" decoding="async" draggable="false" />
                 <canvas
                   class="gaze-avatar-canvas"
                   data-gaze-mask="/images/avatar-rig-mask.webp"
                   data-gaze-dynamic="true"
+                  data-gaze-warmth="true"
                   aria-hidden="true"
                 ></canvas>
                 <span class="polaroid-stamp">'99 · BJ</span>
@@ -628,7 +641,7 @@ const searchIndex = {
                 <div class="hang-vinyl-disc">
                   <div class="hang-vinyl-grooves"></div>
                   <div class="hang-vinyl-label">
-                    <img src={vinylSleeveImg.src} alt="" width="64" height="64" draggable="false" />
+                    <img src={vinylLabelWebp.src} alt="" width="128" height="128" decoding="async" draggable="false" />
                   </div>
                   <span class="hang-vinyl-pin"></span>
                 </div>
@@ -637,7 +650,7 @@ const searchIndex = {
               <!-- Square Laminated LP Record Sleeve (keeps curated default art on homepage) -->
               <div class="hang-vinyl-sleeve">
                 <div class="card-sheen" aria-hidden="true"></div>
-                <img class="hang-sleeve-cover" src={vinylSleeveImg.src} alt="网易云歌单黑胶封套" width="180" height="180" draggable="false" />
+                <img class="hang-sleeve-cover" src={vinylSleeveWebp.src} alt="网易云歌单黑胶封套" width="180" height="180" decoding="async" draggable="false" />
                 <div class="hang-sleeve-crease" aria-hidden="true"></div>
                 <div class="hang-sleeve-scrim" aria-hidden="true"></div>
 
@@ -735,14 +748,14 @@ const searchIndex = {
     <!-- Full-Screen 3D Book Reader & Paper Sheet Modals -->
     <BookReaderModal walineServerUrl={walineServerUrl} />
     <StudioModals
-      avatarSrc={avatarImg.src}
+      avatarSrc={avatarWebp.src}
       postCount={renderedPosts.length}
       totalChars={totalChars}
       murmurs={murmurs}
       friends={friends}
       daysOnline={daysOnline}
     />
-    <VinylPlayerModal avatarSrc={avatarImg.src} />
+    <VinylPlayerModal avatarSrc={avatarWebp.src} />
 
   </body>
 </html>

@@ -75,7 +75,7 @@ const tilts = ["-1.1deg", "0.9deg", "-0.7deg", "1.2deg"];
                 <div class="dossier-sheen" aria-hidden="true"></div>
                 <div class="dossier-front-inner">
                   <div class="about-portrait-frame">
-                    <img src={avatarSrc} alt="CHENHUI 头像" width="512" height="512" loading="lazy" />
+                    <img src={avatarSrc} alt="CHENHUI 头像" width="512" height="512" loading="lazy" decoding="async" />
                     <canvas
                       class="gaze-avatar-canvas"
                       data-gaze-mask="/images/avatar-rig-mask.webp"
@@ -175,7 +175,10 @@ const tilts = ["-1.1deg", "0.9deg", "-0.7deg", "1.2deg"];
             <img
               src="https://ghchart.rshah.org/CHENHUI-X"
               alt="CHENHUI-X 的 GitHub 贡献图"
+              width="680"
+              height="106"
               loading="lazy"
+              decoding="async"
             />
           </div>
 
@@ -361,7 +364,10 @@ const tilts = ["-1.1deg", "0.9deg", "-0.7deg", "1.2deg"];
                     class="fp-avatar"
                     src={f.avatar}
                     alt={f.name}
+                    width="52"
+                    height="52"
                     loading="lazy"
+                    decoding="async"
                     onerror="this.onerror=null;this.src='https://api.dicebear.com/7.x/pixel-art/svg?seed=chenhui'"
                   />
                   <div style="min-width:0;flex:1">

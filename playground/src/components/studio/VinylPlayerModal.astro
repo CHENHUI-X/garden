@@ -22,7 +22,7 @@ const defaultPlaylistUrl = `https://music.163.com/#/playlist?id=${MUSIC_CONFIG.p
 >
   <!-- Living Album-Cover Ambient Aura Backdrop (Apple Music inspired) -->
   <div class="vinyl-aura-bg" aria-hidden="true">
-    <img data-vinyl-aura src={avatarSrc} alt="" />
+    <img data-vinyl-aura src={avatarSrc} alt="" width="240" height="240" loading="lazy" decoding="async" />
     <div class="vinyl-aura-veil"></div>
   </div>
 
@@ -86,7 +86,7 @@ const defaultPlaylistUrl = `https://music.163.com/#/playlist?id=${MUSIC_CONFIG.p
                   <span class="vinyl-grooves" aria-hidden="true"></span>
                   <span class="vinyl-iridescence" aria-hidden="true"></span>
                   <span class="vinyl-label">
-                    <img data-vinyl-cover src={avatarSrc} alt="当前曲目唱片标" width="120" height="120" />
+                    <img data-vinyl-cover src={avatarSrc} alt="当前曲目唱片标" width="120" height="120" loading="lazy" decoding="async" />
                     <span class="vinyl-spindle" aria-hidden="true"></span>
                   </span>
                 </span>
@@ -95,7 +95,7 @@ const defaultPlaylistUrl = `https://music.163.com/#/playlist?id=${MUSIC_CONFIG.p
 
               <!-- Square Laminated Cardboard Album Sleeve -->
               <span class="lp-sleeve">
-                <img data-vinyl-cover src={avatarSrc} alt="当前专辑封面" width="240" height="240" />
+                <img data-vinyl-cover src={avatarSrc} alt="当前专辑封面" width="240" height="240" loading="lazy" decoding="async" />
                 <span class="lp-sleeve-crease" aria-hidden="true"></span>
                 <span class="lp-sleeve-sheen" aria-hidden="true"></span>
                 <span class="lp-sleeve-sticker lbl" aria-hidden="true">LP · 180G</span>
@@ -229,7 +229,7 @@ const defaultPlaylistUrl = `https://music.163.com/#/playlist?id=${MUSIC_CONFIG.p
           <!-- Creator & NetEase Follow Banner -->
           <div class="netease-card">
             <div class="netease-identity">
-              <img class="netease-avatar" src={avatarSrc} alt={MUSIC_CONFIG.neteaseNickname} width="50" height="50" />
+              <img class="netease-avatar" src={avatarSrc} alt={MUSIC_CONFIG.neteaseNickname} width="50" height="50" loading="lazy" decoding="async" />
               <div style="min-width:0">
                 <div class="netease-badge-row">
                   <span class="netease-pill-badge">
