@@ -968,6 +968,7 @@ export class VinylPlayerEngine {
         ></iframe>
       `;
       this.iframeBoxEl.classList.add("is-open");
+      this.iframeBoxEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
     this.syncMiniDockVisibility();
   }
@@ -1202,18 +1203,6 @@ export class VinylPlayerEngine {
       }
       this.switchBoxEl?.classList.remove("is-open");
       this.loadPlaylist(this.config.playlistId);
-    });
-
-    this.modal.querySelector("[data-toggle-iframe-mode]")?.addEventListener("click", (e) => {
-      this.sound.clipClick();
-      const btn = e.currentTarget as HTMLButtonElement;
-      if (this.usingIframeFallback) {
-        this.hideIframeFallback();
-        btn.innerHTML = `<span><span class="hide-xs">网易云</span>原版</span>`;
-      } else {
-        this.showIframeFallback();
-        btn.textContent = "返回唱机";
-      }
     });
   }
 }
