@@ -23,6 +23,7 @@ uniform sampler2D uMask;
 uniform vec2 uGaze;
 uniform float uBlink;
 uniform float uHover;
+uniform float uWarmth;
 
 void main() {
   vec2 uv = (vUv - 0.5) * 0.962 + 0.5;
@@ -88,6 +89,16 @@ void main() {
   float rim = dot(lit, uGaze) * 0.028 * depth;
   col = clamp(col + vec3(rim), 0.0, 1.0);
 
+  if (uWarmth > 0.001) {
+    vec3 c = (col - 0.5) * 1.03 + 0.5;
+    vec3 sep = vec3(
+      dot(c, vec3(0.393, 0.769, 0.189)),
+      dot(c, vec3(0.349, 0.686, 0.168)),
+      dot(c, vec3(0.272, 0.534, 0.131))
+    );
+    col = mix(col, clamp(mix(c, sep, 0.08), 0.0, 1.0), uWarmth);
+  }
+
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -104,8 +115,10 @@ interface RigInstance {
   uGazeLoc: WebGLUniformLocation | null;
   uBlinkLoc: WebGLUniformLocation | null;
   uHoverLoc: WebGLUniformLocation | null;
+  uWarmthLoc: WebGLUniformLocation | null;
   ready: boolean;
   visible: boolean;
+  paused: boolean;
   cx: number;
   cy: number;
   rectDirty: boolean;
@@ -122,10 +135,13 @@ interface RigInstance {
   doubleBlinkPending: boolean;
   blinkTimer: number;
   idleTimer: number;
+  lastMoveAt: number;
   rafId: number;
   lastTime: number;
+  warmth: number;
   tiltDegX: number;
   tiltDegY: number;
+  setPaused: (paused: boolean) => void;
   destroy: () => void;
 }
 
@@ -243,7 +259,8 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
   gl.uniform1i(gl.getUniformLocation(program, "uMask"), 1);
 
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const size = Math.min(512, Math.max(256, Math.round(240 * dpr)));
+  const cssExtent = Math.max(canvas.clientWidth || 180, canvas.clientHeight || 180);
+  const size = Math.min(512, Math.max(128, Math.round(cssExtent * dpr)));
   canvas.width = size;
   canvas.height = size;
   gl.viewport(0, 0, size, size);
@@ -255,8 +272,10 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     uGazeLoc: gl.getUniformLocation(program, "uGaze"),
     uBlinkLoc: gl.getUniformLocation(program, "uBlink"),
     uHoverLoc: gl.getUniformLocation(program, "uHover"),
+    uWarmthLoc: gl.getUniformLocation(program, "uWarmth"),
     ready: false,
     visible: true,
+    paused: false,
     cx: 0,
     cy: 0,
     rectDirty: true,
@@ -273,10 +292,13 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     doubleBlinkPending: false,
     blinkTimer: 0,
     idleTimer: 0,
+    lastMoveAt: 0,
     rafId: 0,
     lastTime: 0,
+    warmth: canvas.dataset.gazeWarmth === "true" ? 1 : 0,
     tiltDegX: Number(canvas.dataset.gazeTiltX ?? "4.5"),
     tiltDegY: Number(canvas.dataset.gazeTiltY ?? "5.5"),
+    setPaused: () => {},
     destroy: () => {},
   };
 
@@ -301,6 +323,7 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     inst.gl.uniform2f(inst.uGazeLoc, inst.gx, inst.gy);
     inst.gl.uniform1f(inst.uBlinkLoc, inst.blinkVal);
     inst.gl.uniform1f(inst.uHoverLoc, inst.hover);
+    inst.gl.uniform1f(inst.uWarmthLoc, inst.warmth);
     inst.gl.drawArrays(inst.gl.TRIANGLES, 0, 3);
 
     const rotY = (inst.gx * inst.tiltDegY).toFixed(2);
@@ -373,6 +396,7 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
       inst.hover = inst.targetHover;
       inst.blinkVal = 0;
       drawFrame();
+      scheduleIdleReturn(now);
       return;
     }
 
@@ -381,18 +405,33 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
   };
 
   const scheduleTick = () => {
-    if (!inst.ready || !inst.visible || inst.rafId !== 0) return;
+    if (!inst.ready || !inst.visible || inst.paused || inst.rafId !== 0) return;
     inst.lastTime = 0;
     inst.rafId = window.requestAnimationFrame(tick);
   };
 
-  const resetIdleTimer = () => {
-    if (inst.idleTimer) window.clearTimeout(inst.idleTimer);
+  const scheduleIdleReturn = (now: number) => {
+    if (inst.idleTimer) {
+      window.clearTimeout(inst.idleTimer);
+      inst.idleTimer = 0;
+    }
+    if (inst.tx === 0 && inst.ty === 0) return;
+    const delay = Math.max(50, IDLE_RETURN_MS - (now - inst.lastMoveAt));
     inst.idleTimer = window.setTimeout(() => {
+      inst.idleTimer = 0;
+      if (!canvas.isConnected) {
+        inst.destroy();
+        return;
+      }
+      const elapsed = performance.now() - inst.lastMoveAt;
+      if (elapsed < IDLE_RETURN_MS - 32) {
+        scheduleIdleReturn(performance.now());
+        return;
+      }
       inst.tx = 0;
       inst.ty = 0;
       scheduleTick();
-    }, IDLE_RETURN_MS);
+    }, delay);
   };
 
   const onPointerMove = (e: PointerEvent) => {
@@ -400,12 +439,20 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
       inst.destroy();
       return;
     }
-    if (!inst.ready || !inst.visible) return;
-    updateRect(performance.now());
+    if (!inst.ready || !inst.visible || inst.paused) return;
+    const now = performance.now();
+    updateRect(now);
     inst.tx = Math.max(-1, Math.min(1, Math.tanh((e.clientX - inst.cx) / RADIUS_X)));
     inst.ty = Math.max(-1, Math.min(1, Math.tanh((e.clientY - inst.cy) / RADIUS_Y)));
-    resetIdleTimer();
+    inst.lastMoveAt = now;
+    if (inst.idleTimer) {
+      window.clearTimeout(inst.idleTimer);
+      inst.idleTimer = 0;
+    }
     scheduleTick();
+    if (inst.rafId === 0) {
+      scheduleIdleReturn(now);
+    }
   };
 
   const onPointerLeave = () => {
@@ -456,6 +503,31 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
   hoverTarget.addEventListener("mouseenter", onHoverEnter, { passive: true });
   hoverTarget.addEventListener("mouseleave", onHoverLeave, { passive: true });
 
+  inst.setPaused = (paused: boolean) => {
+    if (inst.paused === paused) return;
+    inst.paused = paused;
+    if (paused) {
+      if (inst.rafId !== 0) {
+        window.cancelAnimationFrame(inst.rafId);
+        inst.rafId = 0;
+      }
+      if (inst.blinkTimer) {
+        window.clearTimeout(inst.blinkTimer);
+        inst.blinkTimer = 0;
+      }
+      if (inst.idleTimer) {
+        window.clearTimeout(inst.idleTimer);
+        inst.idleTimer = 0;
+      }
+    } else if (inst.ready && inst.visible) {
+      inst.rectDirty = true;
+      scheduleNextBlink(2200 + Math.random() * 1400);
+      if (Math.abs(inst.tx - inst.gx) + Math.abs(inst.ty - inst.gy) + Math.abs(inst.targetHover - inst.hover) > 0.002) {
+        scheduleTick();
+      }
+    }
+  };
+
   inst.destroy = () => {
     if (inst.rafId !== 0) window.cancelAnimationFrame(inst.rafId);
     if (inst.idleTimer) window.clearTimeout(inst.idleTimer);
@@ -500,9 +572,18 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     });
 }
 
-export function initGazeAvatars(): void {
-  const canvases = document.querySelectorAll<HTMLCanvasElement>("canvas[data-gaze-mask]");
+export function initGazeAvatars(root: ParentNode = document): void {
+  const canvases = root.querySelectorAll<HTMLCanvasElement>("canvas[data-gaze-mask]");
   for (const canvas of canvases) {
-    mountGazeCanvas(canvas);
+    if (!instances.has(canvas)) {
+      mountGazeCanvas(canvas);
+    }
+  }
+}
+
+export function setGazeAvatarsPaused(root: ParentNode, paused: boolean): void {
+  const canvases = root.querySelectorAll<HTMLCanvasElement>("canvas[data-gaze-mask]");
+  for (const canvas of canvases) {
+    instances.get(canvas)?.setPaused(paused);
   }
 }

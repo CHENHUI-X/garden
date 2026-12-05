@@ -124,19 +124,29 @@ export class ClotheslineEngine {
   private paused = false;
   private resizePending = false;
   private tierGlideUntil = 0;
+  private physAccum = 0;
 
-  // Interactive spring dot-matrix state (zero-alloc Float32Arrays, desktop fine-pointer only)
+  // Interactive spring dot-matrix state (offscreen static blit + O(1) active-dot deltas)
   private finePointer = false;
   private springDotsActive = false;
   private dotCount = 0;
+  private dotCols = 0;
+  private dotRows = 0;
+  private dotGap = 28;
+  private frameStamp = 0;
   private dotX = new Float32Array(0);
   private dotY = new Float32Array(0);
   private dotUx = new Float32Array(0);
   private dotUy = new Float32Array(0);
   private dotVx = new Float32Array(0);
   private dotVy = new Float32Array(0);
+  private dotFx = new Float32Array(0);
+  private dotFy = new Float32Array(0);
   private dotAlpha = new Float32Array(0);
   private dotAwake = new Uint8Array(0);
+  private dotTouchStamp = new Uint32Array(0);
+  private activeDots: number[] = [];
+  private staticDotsCanvas: HTMLCanvasElement | null = null;
   private dotRipples: Array<{ x: number; y: number; age: number }> = [];
 
   constructor(stage: HTMLElement, canvas: HTMLCanvasElement, sound: StudioSound, cb: ClotheslineCallbacks) {
@@ -171,7 +181,12 @@ export class ClotheslineEngine {
   }
 
   public syncTheme(): void {
-    this.isDark = document.documentElement.classList.contains("dark");
+    const nextDark = document.documentElement.classList.contains("dark");
+    const changed = this.isDark !== nextDark;
+    this.isDark = nextDark;
+    if (changed && this.springDotsActive) {
+      this.bakeStaticDots();
+    }
   }
 
   public setPaused(val: boolean): void {
@@ -202,7 +217,14 @@ export class ClotheslineEngine {
     this.time += dt;
 
     if (!this.reducedMotion) {
-      this.stepPhysics(dt, true);
+      const FIXED_DT = 1 / 60;
+      this.physAccum = Math.min(FIXED_DT * 3, this.physAccum + dt);
+      let steps = 0;
+      while (this.physAccum >= FIXED_DT && steps < 3) {
+        this.stepPhysics(FIXED_DT, true);
+        this.physAccum -= FIXED_DT;
+        steps++;
+      }
       this.stepDotGrid(dt);
       this.stepHoverTilts(dt);
       this.renderDOM(dt);
@@ -380,30 +402,39 @@ export class ClotheslineEngine {
     this.renderCanvas(performance.now());
   }
 
-  /** Pre-allocate 28px stationery dot grid on fine-pointer desktop (mobile stays on 0ms static CSS grid) */
+  /** Pre-allocate 28px stationery dot grid on fine-pointer desktop and bake static offscreen buffer */
   private rebuildDotGrid(): void {
     const enable = this.finePointer && !this.reducedMotion && !this.isMobile;
     this.springDotsActive = enable;
     document.documentElement.classList.toggle("has-spring-dots", enable);
+    this.activeDots = [];
+    this.dotRipples = [];
     if (!enable) {
       this.dotCount = 0;
-      this.dotRipples = [];
+      this.dotCols = 0;
+      this.dotRows = 0;
+      this.staticDotsCanvas = null;
       return;
     }
 
-    const gap = 28;
+    const gap = this.dotGap;
     const cols = Math.floor((this.width - 14) / gap) + 1;
     const rows = Math.floor((this.height - 14) / gap) + 1;
     const count = Math.max(0, cols * rows);
     this.dotCount = count;
+    this.dotCols = cols;
+    this.dotRows = rows;
     this.dotX = new Float32Array(count);
     this.dotY = new Float32Array(count);
     this.dotUx = new Float32Array(count);
     this.dotUy = new Float32Array(count);
     this.dotVx = new Float32Array(count);
     this.dotVy = new Float32Array(count);
+    this.dotFx = new Float32Array(count);
+    this.dotFy = new Float32Array(count);
     this.dotAlpha = new Float32Array(count);
     this.dotAwake = new Uint8Array(count);
+    this.dotTouchStamp = new Uint32Array(count);
 
     const cx = this.width * 0.5;
     const cy = this.height * 0.48;
@@ -425,9 +456,36 @@ export class ClotheslineEngine {
         k++;
       }
     }
+    this.bakeStaticDots();
   }
 
-  /** Step damped spring physics ONLY for dots near pointer, ripples, or currently settling */
+  private bakeStaticDots(): void {
+    if (!this.springDotsActive || this.dotCount === 0) return;
+    if (!this.staticDotsCanvas) {
+      this.staticDotsCanvas = document.createElement("canvas");
+    }
+    const c = this.staticDotsCanvas;
+    const targetW = Math.max(1, Math.floor(this.width * this.dpr));
+    const targetH = Math.max(1, Math.floor(this.height * this.dpr));
+    if (c.width !== targetW || c.height !== targetH) {
+      c.width = targetW;
+      c.height = targetH;
+    }
+    const sCtx = c.getContext("2d");
+    if (!sCtx) return;
+    sCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    sCtx.clearRect(0, 0, this.width, this.height);
+    const baseRgb = this.isDark ? "235, 224, 206" : "82, 68, 52";
+    const baseOpacity = this.isDark ? 0.11 : 0.145;
+    sCtx.fillStyle = `rgb(${baseRgb})`;
+    for (let i = 0; i < this.dotCount; i++) {
+      sCtx.globalAlpha = this.dotAlpha[i] * baseOpacity;
+      sCtx.fillRect(this.dotX[i] - 0.85, this.dotY[i] - 0.85, 1.7, 1.7);
+    }
+    sCtx.globalAlpha = 1;
+  }
+
+  /** Step damped spring physics ONLY over O(1) spatial bounds near pointer, ripples, and settling dots */
   private stepDotGrid(dt: number): void {
     if (!this.springDotsActive || this.dotCount === 0) return;
 
@@ -441,77 +499,115 @@ export class ClotheslineEngine {
     const px = this.px;
     const py = this.py;
     const pointerOn = px > -100 && py > -100;
-    const radius = 116;
-    const radiusSq = radius * radius;
     const hasRipples = this.dotRipples.length > 0;
-    const stiff = 135;
-    const damp = Math.exp(-12.5 * dt);
+    if (!pointerOn && !hasRipples && this.activeDots.length === 0) return;
 
-    for (let i = 0; i < this.dotCount; i++) {
-      const bx = this.dotX[i];
-      const by = this.dotY[i];
-      let fx = 0;
-      let fy = 0;
-      let excited = false;
+    const stamp = ++this.frameStamp;
+    const gap = this.dotGap;
+    const cols = this.dotCols;
+    const rows = this.dotRows;
 
-      if (pointerOn) {
-        const dx = bx - px;
-        const dy = by - py;
-        const dSq = dx * dx + dy * dy;
-        if (dSq < radiusSq && dSq > 0.5) {
-          const d = Math.sqrt(dSq);
-          const falloff = 1 - d / radius;
-          const push = falloff * falloff * 14.5;
-          fx += (dx / d) * push;
-          fy += (dy / d) * push;
-          excited = true;
-        }
-      }
-
-      if (hasRipples) {
-        for (let r = 0; r < this.dotRipples.length; r++) {
-          const rp = this.dotRipples[r];
-          const ringR = rp.age * 285;
-          const band = 44;
-          const dx = bx - rp.x;
-          const dy = by - rp.y;
+    if (pointerOn) {
+      const radius = 116;
+      const radiusSq = radius * radius;
+      const r0 = Math.max(0, Math.floor((py - radius - 14) / gap));
+      const r1 = Math.min(rows - 1, Math.ceil((py + radius - 14) / gap));
+      const c0 = Math.max(0, Math.floor((px - radius - 14) / gap));
+      const c1 = Math.min(cols - 1, Math.ceil((px + radius - 14) / gap));
+      for (let r = r0; r <= r1; r++) {
+        const rowOff = r * cols;
+        for (let c = c0; c <= c1; c++) {
+          const idx = rowOff + c;
+          const dx = this.dotX[idx] - px;
+          const dy = this.dotY[idx] - py;
           const dSq = dx * dx + dy * dy;
-          const maxCheck = ringR + band;
-          if (dSq < maxCheck * maxCheck && dSq > 4) {
+          if (dSq < radiusSq && dSq > 0.5) {
             const d = Math.sqrt(dSq);
-            const diff = Math.abs(d - ringR);
-            if (diff < band) {
-              const fade = (1 - rp.age / 0.88) * (1 - diff / band);
-              const push = fade * 16;
-              fx += (dx / d) * push;
-              fy += (dy / d) * push;
-              excited = true;
+            const falloff = 1 - d / radius;
+            const push = falloff * falloff * 14.5;
+            this.dotFx[idx] += (dx / d) * push;
+            this.dotFy[idx] += (dy / d) * push;
+            this.dotTouchStamp[idx] = stamp;
+            if (!this.dotAwake[idx]) {
+              this.dotAwake[idx] = 1;
+              this.activeDots.push(idx);
             }
           }
         }
       }
+    }
 
-      if (!excited && !this.dotAwake[i]) continue;
+    if (hasRipples) {
+      for (let ri = 0; ri < this.dotRipples.length; ri++) {
+        const rp = this.dotRipples[ri];
+        const ringR = rp.age * 285;
+        const band = 44;
+        const maxCheck = ringR + band;
+        const maxCheckSq = maxCheck * maxCheck;
+        const r0 = Math.max(0, Math.floor((rp.y - maxCheck - 14) / gap));
+        const r1 = Math.min(rows - 1, Math.ceil((rp.y + maxCheck - 14) / gap));
+        const c0 = Math.max(0, Math.floor((rp.x - maxCheck - 14) / gap));
+        const c1 = Math.min(cols - 1, Math.ceil((rp.x + maxCheck - 14) / gap));
+        const ageFade = 1 - rp.age / 0.88;
+        for (let r = r0; r <= r1; r++) {
+          const rowOff = r * cols;
+          for (let c = c0; c <= c1; c++) {
+            const idx = rowOff + c;
+            const dx = this.dotX[idx] - rp.x;
+            const dy = this.dotY[idx] - rp.y;
+            const dSq = dx * dx + dy * dy;
+            if (dSq < maxCheckSq && dSq > 4) {
+              const d = Math.sqrt(dSq);
+              const diff = Math.abs(d - ringR);
+              if (diff < band) {
+                const push = ageFade * (1 - diff / band) * 16;
+                this.dotFx[idx] += (dx / d) * push;
+                this.dotFy[idx] += (dy / d) * push;
+                this.dotTouchStamp[idx] = stamp;
+                if (!this.dotAwake[idx]) {
+                  this.dotAwake[idx] = 1;
+                  this.activeDots.push(idx);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
 
-      let ux = this.dotUx[i];
-      let uy = this.dotUy[i];
-      let vx = (this.dotVx[i] + ((fx - ux) * stiff) * dt) * damp;
-      let vy = (this.dotVy[i] + ((fy - uy) * stiff) * dt) * damp;
+    const stiff = 135;
+    const damp = Math.exp(-12.5 * dt);
+
+    for (let a = this.activeDots.length - 1; a >= 0; a--) {
+      const idx = this.activeDots[a];
+      const fx = this.dotFx[idx];
+      const fy = this.dotFy[idx];
+      this.dotFx[idx] = 0;
+      this.dotFy[idx] = 0;
+      const excited = this.dotTouchStamp[idx] === stamp;
+
+      let ux = this.dotUx[idx];
+      let uy = this.dotUy[idx];
+      let vx = (this.dotVx[idx] + ((fx - ux) * stiff) * dt) * damp;
+      let vy = (this.dotVy[idx] + ((fy - uy) * stiff) * dt) * damp;
       ux += vx * dt;
       uy += vy * dt;
 
       if (!excited && Math.abs(ux) + Math.abs(uy) + Math.abs(vx) + Math.abs(vy) < 0.04) {
-        this.dotUx[i] = 0;
-        this.dotUy[i] = 0;
-        this.dotVx[i] = 0;
-        this.dotVy[i] = 0;
-        this.dotAwake[i] = 0;
+        this.dotUx[idx] = 0;
+        this.dotUy[idx] = 0;
+        this.dotVx[idx] = 0;
+        this.dotVy[idx] = 0;
+        this.dotAwake[idx] = 0;
+        const last = this.activeDots.pop()!;
+        if (a < this.activeDots.length) {
+          this.activeDots[a] = last;
+        }
       } else {
-        this.dotUx[i] = ux;
-        this.dotUy[i] = uy;
-        this.dotVx[i] = vx;
-        this.dotVy[i] = vy;
-        this.dotAwake[i] = 1;
+        this.dotUx[idx] = ux;
+        this.dotUy[idx] = uy;
+        this.dotVx[idx] = vx;
+        this.dotVy[idx] = vy;
       }
     }
   }
@@ -1024,30 +1120,38 @@ export class ClotheslineEngine {
     const h = this.height;
     ctx.clearRect(0, 0, w, h);
 
-    // 0. Interactive spring stationery dot-matrix (batched fillRect pass < 0.35ms)
+    // 0. Interactive spring stationery dot-matrix (1 offscreen blit + O(activeDots) delta draw)
     if (this.springDotsActive && this.dotCount > 0) {
-      const baseRgb = this.isDark ? "235, 224, 206" : "82, 68, 52";
-      const accentRgb = this.isDark ? "229, 106, 82" : "200, 75, 49";
-      const baseOpacity = this.isDark ? 0.11 : 0.145;
-      ctx.fillStyle = `rgb(${baseRgb})`;
-      for (let i = 0; i < this.dotCount; i++) {
-        const ux = this.dotUx[i];
-        const uy = this.dotUy[i];
-        const disp = Math.abs(ux) + Math.abs(uy);
-        const x = this.dotX[i] + ux;
-        const y = this.dotY[i] + uy;
-        if (disp > 1.2) {
-          ctx.fillStyle = `rgb(${accentRgb})`;
-          ctx.globalAlpha = Math.min(0.45, this.dotAlpha[i] * (baseOpacity + disp * 0.025));
-          const s = disp > 4 ? 2.4 : 2;
-          ctx.fillRect(x - s * 0.5, y - s * 0.5, s, s);
-          ctx.fillStyle = `rgb(${baseRgb})`;
-        } else {
-          ctx.globalAlpha = this.dotAlpha[i] * baseOpacity;
-          ctx.fillRect(x - 0.85, y - 0.85, 1.7, 1.7);
-        }
+      if (this.staticDotsCanvas) {
+        ctx.drawImage(this.staticDotsCanvas, 0, 0, w, h);
       }
-      ctx.globalAlpha = 1;
+      if (this.activeDots.length > 0) {
+        const baseRgb = this.isDark ? "235, 224, 206" : "82, 68, 52";
+        const accentRgb = this.isDark ? "229, 106, 82" : "200, 75, 49";
+        const baseOpacity = this.isDark ? 0.11 : 0.145;
+        for (let a = 0; a < this.activeDots.length; a++) {
+          ctx.clearRect(this.dotX[this.activeDots[a]] - 1.5, this.dotY[this.activeDots[a]] - 1.5, 3, 3);
+        }
+        for (let a = 0; a < this.activeDots.length; a++) {
+          const i = this.activeDots[a];
+          const ux = this.dotUx[i];
+          const uy = this.dotUy[i];
+          const disp = Math.abs(ux) + Math.abs(uy);
+          const x = this.dotX[i] + ux;
+          const y = this.dotY[i] + uy;
+          if (disp > 1.2) {
+            ctx.fillStyle = `rgb(${accentRgb})`;
+            ctx.globalAlpha = Math.min(0.45, this.dotAlpha[i] * (baseOpacity + disp * 0.025));
+            const s = disp > 4 ? 2.4 : 2;
+            ctx.fillRect(x - s * 0.5, y - s * 0.5, s, s);
+          } else {
+            ctx.fillStyle = `rgb(${baseRgb})`;
+            ctx.globalAlpha = this.dotAlpha[i] * baseOpacity;
+            ctx.fillRect(x - 0.85, y - 0.85, 1.7, 1.7);
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
     }
 
     // 1. Subtle drifting sunlit dust motes (single fillStyle + globalAlpha, zero per-mote string alloc)
