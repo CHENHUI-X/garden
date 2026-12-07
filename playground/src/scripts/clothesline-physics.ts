@@ -115,6 +115,7 @@ export class ClotheslineEngine {
   private prevPy = -999;
   private dragRopeIdx = -1;
   private dragNodeIdx = -1;
+  private dragPointerId = -1;
   private dragStartX = 0;
   private dragStartY = 0;
   private draggedDist = 0;
@@ -189,8 +190,17 @@ export class ClotheslineEngine {
     }
   }
 
+  private cancelDrag(): void {
+    this.dragRopeIdx = -1;
+    this.dragNodeIdx = -1;
+    this.dragPointerId = -1;
+    this.activeHanger = null;
+    this.draggedDist = 0;
+  }
+
   public setPaused(val: boolean): void {
     this.paused = val;
+    if (val) this.cancelDrag();
   }
 
   /** Gentle impulse wave along the rope (intro & theme switch) */
@@ -747,6 +757,7 @@ export class ClotheslineEngine {
         const vy = this.py - this.prevPy;
 
         if (this.dragRopeIdx >= 0 && this.dragNodeIdx >= 0) {
+          if (e.pointerId !== this.dragPointerId) return;
           this.draggedDist = Math.hypot(this.px - this.dragStartX, this.py - this.dragStartY);
           // Only tug a hanging artifact once pointer intentionally drags > 12px
           if (this.activeHanger && this.draggedDist < 12) return;
@@ -828,12 +839,13 @@ export class ClotheslineEngine {
     );
 
     this.stage.addEventListener("pointerdown", (e) => {
-      if (this.paused) return;
+      if (this.paused || !e.isPrimary) return;
       if ((e.target as HTMLElement).closest(".hanger")) return;
       const hit = this.findNearestRopeNode(e.clientX, e.clientY, 36);
       if (hit) {
         this.dragRopeIdx = hit.ropeIdx;
         this.dragNodeIdx = hit.nodeIdx;
+        this.dragPointerId = e.pointerId;
         this.dragStartX = e.clientX;
         this.dragStartY = e.clientY;
         this.draggedDist = 0;
@@ -847,7 +859,8 @@ export class ClotheslineEngine {
       }
     });
 
-    window.addEventListener("pointerup", () => {
+    window.addEventListener("pointerup", (e) => {
+      if (this.dragPointerId >= 0 && e.pointerId !== this.dragPointerId) return;
       if (this.dragRopeIdx >= 0) {
         const rope = this.ropes[this.dragRopeIdx];
         const u = rope ? this.dragNodeIdx / rope.nodes.length : 0.5;
@@ -858,11 +871,13 @@ export class ClotheslineEngine {
           this.suppressClickUntil = now + 260;
         }
       }
-      this.dragRopeIdx = -1;
-      this.dragNodeIdx = -1;
-      this.activeHanger = null;
-      this.draggedDist = 0;
+      this.cancelDrag();
     });
+
+    window.addEventListener("pointercancel", (e) => {
+      if (e.pointerId === this.dragPointerId) this.cancelDrag();
+    });
+    window.addEventListener("blur", () => this.cancelDrag());
 
     for (const item of this.items) {
       const btn = item.button;
@@ -907,12 +922,13 @@ export class ClotheslineEngine {
       });
 
       item.el.addEventListener("pointerdown", (e) => {
-        if (this.paused) return;
+        if (this.paused || !e.isPrimary) return;
         if ((e.target as HTMLElement).closest("[data-mini-toggle]")) return;
         const ropeIdx = this.isMobile ? item.mobileRope : 0;
         const nodeIdx = this.isMobile ? item.mobileNode : item.desktopNode;
         this.dragRopeIdx = ropeIdx;
         this.dragNodeIdx = nodeIdx;
+        this.dragPointerId = e.pointerId;
         this.dragStartX = e.clientX;
         this.dragStartY = e.clientY;
         this.draggedDist = 0;

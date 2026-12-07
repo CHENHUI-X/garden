@@ -765,7 +765,6 @@ html.dark .eq-canvas-box {
   background: var(--rule-strong);
   opacity: 0.24;
   transform-origin: center center;
-  will-change: transform;
   transition: background-color 0.16s ease, opacity 0.16s ease;
 }
 
@@ -1025,18 +1024,6 @@ html.dark .eq-canvas-box {
   color: var(--ink);
   font-size: 12.5px;
   outline: none;
-}
-
-.vinyl-iframe-box {
-  display: none;
-  border-radius: 10px;
-  overflow: hidden;
-  border: 1px solid var(--rule);
-  background: var(--card);
-}
-
-.vinyl-iframe-box.is-open {
-  display: block;
 }
 
 .tracklist-panel {

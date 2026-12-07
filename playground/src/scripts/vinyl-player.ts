@@ -7,8 +7,36 @@
  * - Mechanical Hi-Fi switches: 33⅓ / 45 RPM speed + cozy analog vinyl crackle ambience.
  * - Immersive Apple-Music-style multi-line clickable synced lyrics + throttled lazy cover queue.
  */
-import "../styles/vinyl-hifi.css";
+import vinylHifiCssUrl from "../styles/vinyl-hifi.css?url";
 import type { StudioSound } from "./studio-sound";
+
+let vinylCssPromise: Promise<void> | null = null;
+
+export function ensureVinylCss(): Promise<void> {
+  if (typeof document === "undefined") return Promise.resolve();
+  const existing = document.getElementById("studio-vinyl-css") as HTMLLinkElement | null;
+  if (existing?.dataset.loaded === "1" || existing?.sheet) return Promise.resolve();
+  if (!vinylCssPromise) {
+    vinylCssPromise = new Promise<void>((resolve) => {
+      const link = existing ?? document.createElement("link");
+      link.id = "studio-vinyl-css";
+      link.rel = "stylesheet";
+      link.href = vinylHifiCssUrl;
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        link.dataset.loaded = "1";
+        resolve();
+      };
+      link.addEventListener("load", finish, { once: true });
+      link.addEventListener("error", finish, { once: true });
+      window.setTimeout(finish, 1500);
+      if (!existing) document.head.appendChild(link);
+    });
+  }
+  return vinylCssPromise;
+}
 
 export interface VinylTrack {
   name: string;
@@ -129,7 +157,6 @@ export class VinylPlayerEngine {
   private consecutiveErrors = 0;
   private lyrics: LyricLine[] = [];
   private activeLyricIdx = -1;
-  private usingIframeFallback = false;
   private loadingPromise: Promise<void> | null = null;
   private thumbObserver: IntersectionObserver | null = null;
   private thumbQueue: HTMLImageElement[] = [];
@@ -153,7 +180,6 @@ export class VinylPlayerEngine {
   private topBtn: HTMLElement | null;
   private topLabel: HTMLElement | null;
   private hangCard: HTMLElement | null;
-  private miniCovers: HTMLImageElement[] = [];
   private miniTitle: HTMLElement | null;
   private miniSub: HTMLElement | null;
   private miniPlayBtn: HTMLButtonElement | null;
@@ -176,6 +202,7 @@ export class VinylPlayerEngine {
   private durTimeEl: HTMLElement | null;
   private progressBar: HTMLInputElement | null;
   private wakeWrap: HTMLElement | null = null;
+  private wakeRect: DOMRect | null = null;
   private wakeBars: HTMLElement[] = [];
   private wakeEnergy = new Float32Array(36);
   private wakeRaf = 0;
@@ -190,13 +217,13 @@ export class VinylPlayerEngine {
   private trackListEl: HTMLElement | null;
   private trackCountEl: HTMLElement | null;
   private playlistLinkEl: HTMLAnchorElement | null;
-  private iframeBoxEl: HTMLElement | null;
   private switchBoxEl: HTMLElement | null;
   private switchInputEl: HTMLInputElement | null;
 
   constructor(modal: HTMLElement, sound: StudioSound) {
     this.modal = modal;
     this.sound = sound;
+    void ensureVinylCss();
     this.audio = new Audio();
     this.audio.preload = "none";
 
@@ -235,7 +262,6 @@ export class VinylPlayerEngine {
     this.topBtn = document.getElementById("btn-vinyl");
     this.topLabel = this.topBtn?.querySelector<HTMLElement>(".ctrl-label") || null;
     this.hangCard = document.getElementById("hang-vinyl-card");
-    this.miniCovers = Array.from(document.querySelectorAll<HTMLImageElement>("[data-mini-cover]"));
     this.miniTitle = document.querySelector<HTMLElement>("[data-mini-title]");
     this.miniSub = document.querySelector<HTMLElement>("[data-mini-sub]");
     this.miniPlayBtn = document.querySelector<HTMLButtonElement>("[data-mini-toggle]");
@@ -272,7 +298,6 @@ export class VinylPlayerEngine {
     this.trackListEl = modal.querySelector<HTMLElement>("[data-vinyl-list]");
     this.trackCountEl = modal.querySelector<HTMLElement>("[data-vinyl-count]");
     this.playlistLinkEl = modal.querySelector<HTMLAnchorElement>("[data-netease-playlist-link]");
-    this.iframeBoxEl = modal.querySelector<HTMLElement>("[data-vinyl-iframe-box]");
     this.switchBoxEl = modal.querySelector<HTMLElement>("[data-playlist-switch-box]");
     this.switchInputEl = modal.querySelector<HTMLInputElement>("[data-playlist-switch-input]");
     this.morphTargets = [this.playBtn, this.miniPlayBtn]
@@ -293,7 +318,7 @@ export class VinylPlayerEngine {
   }
 
   public ensureLoaded(): void {
-    if (this.tracks.length === 0 && !this.usingIframeFallback && !this.loadingPromise) {
+    if (this.tracks.length === 0 && !this.loadingPromise) {
       this.loadPlaylist(this.playlistId);
     }
     this.hydratePendingTrack();
@@ -333,8 +358,10 @@ export class VinylPlayerEngine {
     if (!this.modal.classList.contains("is-open")) {
       this.stopMeterLoop();
     } else {
+      this.wakeRect = null;
       this.hydratePendingTrack();
       this.syncTimeProgressUi();
+      this.syncActiveLyricUi(true);
       this.startMeterLoop();
     }
   }
@@ -476,7 +503,6 @@ export class VinylPlayerEngine {
         `;
       }
       this.setStatus("");
-      this.hideIframeFallback();
 
       for (const tpl of this.config.apiMirrors) {
         const apiUrl = tpl.replace("{id}", encodeURIComponent(id));
@@ -515,15 +541,14 @@ export class VinylPlayerEngine {
       if (this.trackListEl) {
         this.trackListEl.innerHTML = `
           <div class="vinyl-empty">
-            <p>歌单暂时加载缓慢，可以稍后重试或切换网易云原版收听。</p>
+            <p>歌单暂时加载缓慢，可以稍后重试或前往网易云收听。</p>
             <div style="display:flex;gap:8px;justify-content:center;margin-top:12px">
               <button type="button" class="box lbl" data-retry-playlist>重试加载</button>
-              <button type="button" class="box lbl" data-open-iframe>网易云原版</button>
+              <a class="box lbl" href="https://music.163.com/#/playlist?id=${encodeURIComponent(id)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">去网易云打开 ↗</a>
             </div>
           </div>
         `;
         this.trackListEl.querySelector("[data-retry-playlist]")?.addEventListener("click", () => this.loadPlaylist(id));
-        this.trackListEl.querySelector("[data-open-iframe]")?.addEventListener("click", () => this.showIframeFallback());
       }
     };
 
@@ -596,17 +621,6 @@ export class VinylPlayerEngine {
       imgs.slice(0, 12).forEach((img) => this.thumbQueue.push(img));
       this.pumpThumbQueue();
     }
-
-    this.trackListEl.querySelectorAll<HTMLButtonElement>("[data-track-idx]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const idx = Number(btn.dataset.trackIdx || "0");
-        if (idx === this.currentIdx && this.audio.src) {
-          this.togglePlay();
-        } else {
-          this.selectTrack(idx, true);
-        }
-      });
-    });
   }
 
   private renderImmersiveLyrics(): void {
@@ -624,16 +638,21 @@ export class VinylPlayerEngine {
       `
       )
       .join("");
+  }
 
-    this.lyricFullListEl.querySelectorAll<HTMLButtonElement>("[data-lrc-time]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const sec = Number(btn.dataset.lrcTime || "0");
-        if (Number.isFinite(sec)) {
-          this.audio.currentTime = sec;
-          if (!this.isPlaying) this.play();
-        }
-      });
-    });
+  private syncActiveLyricUi(scroll = false): void {
+    const found = this.activeLyricIdx;
+    if (found < 0 || !this.lyrics[found]) return;
+    if (this.lyricCurEl) this.lyricCurEl.textContent = this.lyrics[found].text;
+    if (this.lyricNextEl) this.lyricNextEl.textContent = this.lyrics[found + 1]?.text || "";
+    if (this.lyricFullListEl) {
+      const rows = this.lyricFullListEl.querySelectorAll<HTMLElement>(".lrc-line");
+      rows.forEach((el, idx) => el.classList.toggle("is-current", idx === found));
+      const activeEl = rows[found];
+      if (scroll && activeEl && this.lyricFullListEl.offsetParent) {
+        activeEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
   }
 
   private highlightActiveRow(): void {
@@ -727,7 +746,6 @@ export class VinylPlayerEngine {
   }
 
   public async play(): Promise<void> {
-    if (this.usingIframeFallback) return;
     if (this.loadingPromise) await this.loadingPromise;
     if (!this.tracks.length) {
       await this.loadPlaylist(this.playlistId);
@@ -951,36 +969,6 @@ export class VinylPlayerEngine {
     }
   }
 
-  private showIframeFallback(): void {
-    this.pause();
-    this.usingIframeFallback = true;
-    if (this.iframeBoxEl) {
-      this.iframeBoxEl.innerHTML = `
-        <iframe
-          frameborder="no"
-          border="0"
-          marginwidth="0"
-          marginheight="0"
-          width="100%"
-          height="420"
-          src="https://music.163.com/outchain/player?type=0&id=${encodeURIComponent(this.playlistId)}&auto=0&height=430"
-          title="网易云音乐官方歌单播放器"
-        ></iframe>
-      `;
-      this.iframeBoxEl.classList.add("is-open");
-      this.iframeBoxEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }
-    this.syncMiniDockVisibility();
-  }
-
-  private hideIframeFallback(): void {
-    this.usingIframeFallback = false;
-    if (this.iframeBoxEl) {
-      this.iframeBoxEl.innerHTML = "";
-      this.iframeBoxEl.classList.remove("is-open");
-    }
-  }
-
   private bindAudioEvents(): void {
     this.audio.addEventListener("loadedmetadata", () => {
       if (this.durTimeEl) this.durTimeEl.textContent = formatTime(this.audio.duration);
@@ -1005,16 +993,7 @@ export class VinylPlayerEngine {
             this.miniSub.textContent = this.lyrics[found].text;
           }
           if (modalOpen) {
-            if (this.lyricCurEl) this.lyricCurEl.textContent = this.lyrics[found].text;
-            if (this.lyricNextEl) this.lyricNextEl.textContent = this.lyrics[found + 1]?.text || "";
-            if (this.lyricFullListEl) {
-              const rows = this.lyricFullListEl.querySelectorAll<HTMLElement>(".lrc-line");
-              rows.forEach((el, idx) => el.classList.toggle("is-current", idx === found));
-              const activeEl = rows[found];
-              if (activeEl && this.lyricFullListEl.offsetParent) {
-                activeEl.scrollIntoView({ behavior: "smooth", block: "center" });
-              }
-            }
+            this.syncActiveLyricUi(true);
           }
         }
       }
@@ -1040,7 +1019,7 @@ export class VinylPlayerEngine {
     });
 
     this.audio.addEventListener("error", () => {
-      if (!this.audio.src || this.usingIframeFallback) return;
+      if (!this.audio.src) return;
       this.consecutiveErrors++;
       if (this.consecutiveErrors <= Math.min(5, this.tracks.length)) {
         this.setStatus("当前曲目受版权/VIP 限制，已自动切至下一首 · 可去网易云听完整版 ↗", true);
@@ -1049,12 +1028,33 @@ export class VinylPlayerEngine {
         this.isPlaying = false;
         this.sound.setVinylAmbience(false);
         this.syncPlayUi();
-        this.setStatus("多首曲目受版权限制，可切换网易云官方播放器或去网易云主页收听 ↗", true);
+        this.setStatus("多首曲目受版权限制，可点击右侧「打开原歌单」前往网易云收听 ↗", true);
       }
     });
   }
 
   private bindUiEvents(): void {
+    this.trackListEl?.addEventListener("click", (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-track-idx]");
+      if (!btn) return;
+      const idx = Number(btn.dataset.trackIdx || "0");
+      if (idx === this.currentIdx && this.audio.src) {
+        this.togglePlay();
+      } else {
+        this.selectTrack(idx, true);
+      }
+    });
+
+    this.lyricFullListEl?.addEventListener("click", (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-lrc-time]");
+      if (!btn) return;
+      const sec = Number(btn.dataset.lrcTime || "0");
+      if (Number.isFinite(sec)) {
+        this.audio.currentTime = sec;
+        if (!this.isPlaying) this.play();
+      }
+    });
+
     this.playBtn?.addEventListener("click", () => this.togglePlay());
     this.modal.querySelector("[data-vinyl-disc-btn]")?.addEventListener("click", () => this.togglePlay());
     this.modal.querySelector("[data-vinyl-prev]")?.addEventListener("click", () => {
@@ -1129,9 +1129,24 @@ export class VinylPlayerEngine {
       this.wakeLastBarIdx = -1;
     });
 
+    this.wakeWrap?.addEventListener(
+      "pointerenter",
+      () => {
+        this.wakeRect = this.wakeWrap?.getBoundingClientRect() || null;
+      },
+      { passive: true }
+    );
+    window.addEventListener(
+      "resize",
+      () => {
+        this.wakeRect = null;
+      },
+      { passive: true }
+    );
+
     this.wakeWrap?.addEventListener("pointermove", (e: PointerEvent) => {
       if (e.pointerType !== "mouse" || !this.wakeWrap || !this.wakeBars.length) return;
-      const rect = this.wakeWrap.getBoundingClientRect();
+      const rect = this.wakeRect || (this.wakeRect = this.wakeWrap.getBoundingClientRect());
       if (rect.width <= 0) return;
       const ratio = Math.max(0, Math.min(0.9999, (e.clientX - rect.left) / rect.width));
       const idx = Math.floor(ratio * this.wakeBars.length);

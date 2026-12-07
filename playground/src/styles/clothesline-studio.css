@@ -343,7 +343,6 @@ html.dark .paper-grain {
   white-space: pre;
   line-height: 1em;
   text-align: center;
-  will-change: transform;
   transition: transform 0.48s cubic-bezier(0.22, 1.18, 0.36, 1);
 }
 
@@ -643,7 +642,7 @@ html.dark .ghost-word {
   inset: 0;
   z-index: 10;
   user-select: none;
-  touch-action: pan-y;
+  touch-action: none;
 }
 
 @media (scripting: enabled) {
@@ -679,7 +678,6 @@ html.dark .ghost-word {
   padding-top: 16px;
   text-align: left;
   transform-origin: 50% 0%;
-  will-change: transform;
   transition: filter 0.35s var(--ease);
 }
 
@@ -1620,7 +1618,6 @@ html.dark .gesture-hint {
 
 .sheet-modal.is-open {
   display: flex;
-  will-change: transform, opacity;
 }
 
 .sheet-topbar {
@@ -2578,7 +2575,6 @@ html.dark .social-chip {
 
 .book-modal.is-open {
   display: flex;
-  will-change: transform, opacity;
 }
 
 .book-topbar {
@@ -3328,21 +3324,6 @@ html.dark .curl-stage.is-mirror .curl-back-sheen {
 .book-stage.is-dragging-page * {
   user-select: none !important;
   -webkit-user-select: none !important;
-}
-
-.book-vinyl-btn .vinyl-mini-svg {
-  animation: vinylSpin 7s linear infinite;
-  animation-play-state: paused;
-}
-
-.book-vinyl-btn.is-playing .vinyl-mini-svg {
-  animation-play-state: running;
-}
-
-.book-vinyl-btn.is-playing {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-soft);
 }
 
 /* ============================================================================
@@ -5456,7 +5437,6 @@ html.dark .pin-waline-slot .wl-panel {
     transition-duration: 0.01ms !important;
   }
 
-  #dust-canvas,
   .studio-cursor {
     display: none !important;
   }

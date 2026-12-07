@@ -124,10 +124,16 @@ function initStudio(): void {
   const ensureBook = (): Promise<BookEngine> => {
     if (bookInst) return Promise.resolve(bookInst);
     if (!bookPromise) {
-      bookPromise = import("./book-engine").then(({ BookEngine: BookCls }) => {
-        bookInst = new BookCls(bookModal, sound);
-        return bookInst;
-      });
+      bookPromise = import("./book-engine").then(
+        ({ BookEngine: BookCls }) => {
+          bookInst = new BookCls(bookModal, sound);
+          return bookInst;
+        },
+        (err) => {
+          bookPromise = null;
+          throw err;
+        }
+      );
     }
     return bookPromise;
   };
@@ -136,10 +142,17 @@ function initStudio(): void {
     if (!vinylModal) return Promise.resolve(null);
     if (vinylInst) return Promise.resolve(vinylInst);
     if (!vinylPromise) {
-      vinylPromise = import("./vinyl-player").then(({ VinylPlayerEngine: VinylCls }) => {
-        vinylInst = new VinylCls(vinylModal, sound);
-        return vinylInst;
-      });
+      vinylPromise = import("./vinyl-player").then(
+        async ({ VinylPlayerEngine: VinylCls, ensureVinylCss }) => {
+          await ensureVinylCss();
+          vinylInst = new VinylCls(vinylModal, sound);
+          return vinylInst;
+        },
+        (err) => {
+          vinylPromise = null;
+          throw err;
+        }
+      );
     }
     return vinylPromise;
   };
@@ -218,6 +231,7 @@ function initStudio(): void {
         loopRafId = 0;
       }
     } else {
+      updateTime();
       wakeMainLoop();
     }
   });
@@ -339,7 +353,25 @@ function initStudio(): void {
   function openModal(key: string, sourceEl?: HTMLElement | null, slug?: string): void {
     const modal = modalMap[key];
     if (!modal || modalAnimating) return;
+    if (key === "vinyl" && !vinylInst) {
+      modalAnimating = true;
+      void ensureVinyl().then(
+        (v) => {
+          modalAnimating = false;
+          if (v) openModal(key, sourceEl, slug);
+        },
+        () => {
+          modalAnimating = false;
+        }
+      );
+      return;
+    }
     if (activeModal && activeModal !== modal) {
+      if (activeModal === modalMap.about) {
+        setGazeAvatarsPaused(activeModal, true);
+      } else if (activeModal === bookModal) {
+        bookInst?.cancelActiveTurn();
+      }
       // Remember if vinyl turntable was opened from inside the Book so closing returns to the Book!
       if (key === "vinyl" && activeModal === bookModal) {
         returnToModalKey = "book";
@@ -347,6 +379,12 @@ function initStudio(): void {
         returnToModalKey = null;
       }
       activeModal.classList.remove("is-open");
+      if (
+        document.activeElement instanceof HTMLElement &&
+        activeModal.contains(document.activeElement)
+      ) {
+        document.activeElement.blur();
+      }
       activeModal.setAttribute("aria-hidden", "true");
     } else if (key !== "vinyl") {
       returnToModalKey = null;
@@ -425,12 +463,6 @@ function initStudio(): void {
     anim.onfinish = () => {
       anim.cancel();
       modalAnimating = false;
-      if (key === "book") {
-        void ensureBook().then((b) => {
-          b.rebuild(true);
-          if (slug) b.openChapterBySlug(slug);
-        });
-      }
     };
   }
 
@@ -445,6 +477,12 @@ function initStudio(): void {
         bookInst?.cancelActiveTurn();
       }
       modal.classList.remove("is-open");
+      if (
+        document.activeElement instanceof HTMLElement &&
+        modal.contains(document.activeElement)
+      ) {
+        document.activeElement.blur();
+      }
       modal.setAttribute("aria-hidden", "true");
       if (modal === modalMap.about) {
         setGazeAvatarsPaused(modal, true);
@@ -644,12 +682,16 @@ function initStudio(): void {
         imgB.classList.add("visible");
         imgA.classList.remove("visible");
         cur = "b";
-        setTimeout(() => load(imgA), 1600);
+        setTimeout(() => {
+          if (document.documentElement.classList.contains("anime-on") && !document.hidden) load(imgA);
+        }, 1600);
       } else {
         imgA.classList.add("visible");
         imgB.classList.remove("visible");
         cur = "a";
-        setTimeout(() => load(imgB), 1600);
+        setTimeout(() => {
+          if (document.documentElement.classList.contains("anime-on") && !document.hidden) load(imgB);
+        }, 1600);
       }
     }, 30000);
   };
@@ -706,7 +748,9 @@ function initStudio(): void {
     }
   };
   updateTime();
-  window.setInterval(updateTime, 15000);
+  window.setInterval(() => {
+    if (!document.hidden) updateTime();
+  }, 15000);
 
   // ==========================================================================
   // 6. Murmur Inline Waline Comments & Friends Email Copy
@@ -759,13 +803,13 @@ function initStudio(): void {
   });
 
   // Murmur Photo Gallery Lightbox (supports A/B Prev/Next & Esc/Arrow keys)
-  let murmurLightboxEl: HTMLElement | null = null;
+  let closeMurmurLightbox: (() => void) | null = null;
   const openMurmurLightbox = (
     items: { src: string; caption: string }[],
     startIndex: number
   ) => {
     if (!items.length) return;
-    murmurLightboxEl?.remove();
+    closeMurmurLightbox?.();
     let current = ((startIndex % items.length) + items.length) % items.length;
 
     const box = document.createElement("div");
@@ -838,7 +882,7 @@ function initStudio(): void {
 
     const close = () => {
       box.remove();
-      if (murmurLightboxEl === box) murmurLightboxEl = null;
+      if (closeMurmurLightbox === close) closeMurmurLightbox = null;
       window.removeEventListener("keydown", onKey, true);
     };
 
@@ -864,7 +908,7 @@ function initStudio(): void {
     renderSlide();
     box.append(fig, controls);
     document.body.appendChild(box);
-    murmurLightboxEl = box;
+    closeMurmurLightbox = close;
     sound.clipClick();
   };
 

@@ -83,7 +83,7 @@ export class BookEngine {
   private walineModPromise: Promise<{ init: (opts: Record<string, unknown>) => void }> | null = null;
   private imageMetaCache = new Map<string, { w: number; h: number; ratio: number }>();
   private preloadedImageSrcs = new Set<string>();
-  private lightboxEl: HTMLElement | null = null;
+  private closeLightbox: (() => void) | null = null;
 
   private static readonly EDITORIAL_REACTIONS = [
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Ccircle cx='12' cy='12' r='11' fill='%23f7ece8' stroke='%23c84b31' stroke-width='1.1'/%3E%3Cpath d='M12 16.8s-4.7-2.9-4.7-6.3a2.7 2.7 0 0 1 4.7-1.8 2.7 2.7 0 0 1 4.7 1.8c0 3.4-4.7 6.3-4.7 6.3z' fill='%23c84b31'/%3E%3C/svg%3E",
@@ -154,8 +154,9 @@ export class BookEngine {
   private loadSourceData(): void {
     const templates = Array.from(document.querySelectorAll<HTMLTemplateElement>("template.book-source-post"));
     this.posts = templates.map((tpl) => {
-      const container = document.createElement("div");
-      container.appendChild(tpl.content.cloneNode(true));
+      const sandboxTpl = document.createElement("template");
+      sandboxTpl.content.appendChild(tpl.content.cloneNode(true));
+      const container = sandboxTpl.content;
 
       // Upgrade Markdown image paragraphs into adaptive printed editorial <figure> frames
       container.querySelectorAll("p").forEach((p) => {
@@ -225,7 +226,7 @@ export class BookEngine {
         category: tpl.dataset.category || "随笔",
         tags: (tpl.dataset.tags || "").split(",").map((s) => s.trim()).filter(Boolean),
         charCount,
-        html: container.innerHTML,
+        html: sandboxTpl.innerHTML,
       };
     });
 
@@ -241,6 +242,7 @@ export class BookEngine {
 
   /** Cancel any in-flight drag curl or 3D page flip and clean up temporary overlays */
   public cancelActiveTurn(): void {
+    this.closeLightbox?.();
     if (this.activeFlipRaf) {
       cancelAnimationFrame(this.activeFlipRaf);
       this.activeFlipRaf = 0;
@@ -1057,6 +1059,7 @@ export class BookEngine {
     const start = performance.now();
     const duration = 1100;
     const step = (now: number) => {
+      if (!blobs[0]?.isConnected) return;
       let done = true;
       blobs.forEach((b, idx) => {
         const elapsed = now - start - (delays[idx] || 0);
@@ -1152,13 +1155,13 @@ export class BookEngine {
   private preloadUnknownImages(): void {
     let pending = 0;
     let updatedAny = false;
-    const tmp = document.createElement("div");
+    const tmp = document.createElement("template");
 
     for (const post of this.posts) {
       if (!post.html.includes("<img")) continue;
       tmp.innerHTML = post.html;
       let postDirty = false;
-      const imgs = Array.from(tmp.querySelectorAll<HTMLImageElement>("img"));
+      const imgs = Array.from(tmp.content.querySelectorAll<HTMLImageElement>("img"));
 
       imgs.forEach((img) => {
         const src = img.getAttribute("src") || "";
@@ -1207,19 +1210,32 @@ export class BookEngine {
   }
 
   private applyCachedImageMeta(): void {
-    const tmp = document.createElement("div");
+    const tmp = document.createElement("template");
     for (const post of this.posts) {
       if (!post.html.includes("<img")) continue;
       tmp.innerHTML = post.html;
       let dirty = false;
-      tmp.querySelectorAll<HTMLImageElement>("img").forEach((img) => {
+      tmp.content.querySelectorAll<HTMLImageElement>("img").forEach((img) => {
         const src = img.getAttribute("src") || "";
         const meta = this.imageMetaCache.get(src);
         if (!meta) return;
         const fig = img.closest<HTMLElement>(".book-figure");
         const isGrid = Boolean(fig?.classList.contains("book-figure-grid"));
+        const prevW = img.getAttribute("width");
+        const prevH = img.getAttribute("height");
+        const prevClass = fig?.className || "";
+        const prevMaxW = img.style.maxWidth;
+        const prevAspect = img.style.aspectRatio;
         this.applyImageAdaptiveSizing(fig, img, meta, isGrid);
-        dirty = true;
+        if (
+          img.getAttribute("width") !== prevW ||
+          img.getAttribute("height") !== prevH ||
+          (fig?.className || "") !== prevClass ||
+          img.style.maxWidth !== prevMaxW ||
+          img.style.aspectRatio !== prevAspect
+        ) {
+          dirty = true;
+        }
       });
       if (dirty) post.html = tmp.innerHTML;
     }
@@ -1227,7 +1243,7 @@ export class BookEngine {
 
   private openPhotoLightbox(src: string, caption: string): void {
     if (!src) return;
-    this.lightboxEl?.remove();
+    this.closeLightbox?.();
     const box = document.createElement("div");
     box.className = "book-lightbox";
     box.setAttribute("role", "dialog");
@@ -1241,7 +1257,7 @@ export class BookEngine {
     `;
     const close = () => {
       box.remove();
-      if (this.lightboxEl === box) this.lightboxEl = null;
+      if (this.closeLightbox === close) this.closeLightbox = null;
       window.removeEventListener("keydown", onKey, true);
     };
     const onKey = (ev: KeyboardEvent) => {
@@ -1255,7 +1271,7 @@ export class BookEngine {
     box.querySelector(".book-lightbox-close")?.addEventListener("click", close);
     window.addEventListener("keydown", onKey, true);
     this.modal.appendChild(box);
-    this.lightboxEl = box;
+    this.closeLightbox = close;
     this.sound.clipClick();
   }
 

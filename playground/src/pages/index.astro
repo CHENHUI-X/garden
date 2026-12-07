@@ -252,7 +252,7 @@ const searchIndex = {
     <script is:inline>
       // A visitor can activate a visible toolbar button before the studio module arrives.
       const replayStudioClick = (event) => {
-        const button = event.target.closest?.(".top-controls button, .quick-nav button");
+        const button = event.target.closest?.(".top-controls button, .quick-nav button, .hanger-btn, [data-mini-toggle]");
         if (button) document.addEventListener("studio-ready", () => button.click(), { once: true });
       };
       document.addEventListener("click", replayStudioClick);
