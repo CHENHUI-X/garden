@@ -206,6 +206,17 @@ html.has-spring-dots .studio-dotgrid {
   pointer-events: none;
 }
 
+/* Sunlight breathes almost imperceptibly, like air moving through the room. */
+@media (prefers-reduced-motion: no-preference) {
+  .studio-scenery {
+    animation: scenery-breathe 18s ease-in-out infinite;
+  }
+}
+@keyframes scenery-breathe {
+  0%, 100% { opacity: 0.93; }
+  50% { opacity: 1; }
+}
+
 /* Corner-pinned botanical silhouettes that scale cleanly across desktop & mobile */
 .studio-flora {
   position: absolute;

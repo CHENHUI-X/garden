@@ -1219,11 +1219,13 @@ export class ClotheslineEngine {
       ctx.strokeStyle = ropeMain;
       ctx.stroke(path);
 
-      // Twisted braid texture highlight
+      // Twisted braid texture highlight; the dash offset drifts slowly so the fibre reads as alive.
       ctx.lineWidth = 1.1;
       ctx.strokeStyle = ropeBraid;
       ctx.setLineDash([4, 6]);
+      ctx.lineDashOffset = -(nowMs * 0.006) % 10;
       ctx.stroke(path);
+      ctx.lineDashOffset = 0;
       ctx.setLineDash([]);
 
       // Left & right brass wall anchors
