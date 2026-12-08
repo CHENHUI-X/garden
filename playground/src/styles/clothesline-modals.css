@@ -1793,6 +1793,14 @@ html.dark .curl-stage.is-mirror .curl-back-sheen {
   line-height: 1.35;
 }
 
+.page-body h2 {
+  font-size: 1.3em;
+}
+
+.page-body h3 {
+  font-size: 1.12em;
+}
+
 .page-body hr {
   border: none;
   margin: 1.15em auto;

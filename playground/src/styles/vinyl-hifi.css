@@ -100,6 +100,16 @@ html.dark .vinyl-topbar {
   background: rgba(27, 25, 22, 0.78);
 }
 
+/* Low-memory devices skip the live blur; a near-opaque tint keeps the same read. */
+html.low-power .vinyl-topbar {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(246, 244, 239, 0.94);
+}
+html.dark.low-power .vinyl-topbar {
+  background: rgba(27, 25, 22, 0.94);
+}
+
 .vinyl-grid {
   display: grid;
   grid-template-columns: 454px minmax(0, 1fr);

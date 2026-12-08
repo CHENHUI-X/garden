@@ -12,6 +12,7 @@ import type { VinylPlayerEngine } from "./vinyl-player";
 import { setRollingText, rollStatNumber } from "./rolling-digits";
 import { initGazeAvatars, setGazeAvatarsPaused } from "./gaze-avatar";
 import modalsCssUrl from "../styles/clothesline-modals.css?url";
+import { lowPower } from "./quality";
 
 let modalsCssPromise: Promise<void> | null = null;
 let modalsCssReady = false;
@@ -62,7 +63,15 @@ function initStudio(): void {
   const bookModal = document.getElementById("modal-book");
   if (!stage || !ropeCanvas || !bookModal) return;
 
-  initGazeAvatars(stage);
+  // The static portrait is already painted; compile the gaze shader after the
+  // first idle window so it never delays the first frame. Low-memory devices
+  // keep the static image and skip the shader compile entirely.
+  const bootGaze = () => { if (!lowPower) initGazeAvatars(stage); };
+  if ("requestIdleCallback" in window) {
+    window.requestIdleCallback(bootGaze, { timeout: lowPower ? 1400 : 600 });
+  } else {
+    setTimeout(bootGaze, lowPower ? 600 : 150);
+  }
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -220,11 +229,13 @@ function initStudio(): void {
   // 3. Demand-Driven Unified 60/120fps Loop (0% CPU/GPU when reading or hidden)
   // ==========================================================================
   let lastFrameTs = performance.now();
+  let lastTickTs = 0;
   let loopRafId = 0;
 
   function wakeMainLoop(): void {
     if (loopRafId || document.hidden) return;
     lastFrameTs = performance.now();
+    lastTickTs = 0;
     loopRafId = requestAnimationFrame(mainLoop);
   }
 
@@ -235,9 +246,14 @@ function initStudio(): void {
     const dt = Math.min(0.032, (now - lastFrameTs) / 1000 || 0.016);
     lastFrameTs = now;
 
-    // 1) Clothesline physics + dust + canvas (automatically pauses when modal open)
-    if (!activeModal) {
-      clothesline.tick(dt, now);
+    // 1) Clothesline physics + dust + canvas (automatically pauses when modal open).
+    // Low-memory devices step at 60Hz; the rope swing is slow enough that this is invisible.
+    if (!activeModal && (!lowPower || now - lastTickTs >= 16)) {
+      const tickDt = lowPower
+        ? Math.min(0.032, (now - (lastTickTs || now - 16)) / 1000 || 0.016)
+        : dt;
+      lastTickTs = now;
+      clothesline.tick(tickDt, now);
     }
 
     // 2) Magnetic cursor (only writes style when delta > 0.2px)
@@ -453,7 +469,7 @@ function initStudio(): void {
         }
       });
     } else if (key === "about") {
-      initGazeAvatars(modal);
+      if (!lowPower) initGazeAvatars(modal);
       setGazeAvatarsPaused(modal, false);
       runCountUp(modal);
     } else if (key === "search") {

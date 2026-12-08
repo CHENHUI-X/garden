@@ -6,6 +6,7 @@
  *   in a single lightweight <canvas> pass (< 0.4ms/frame).
  * - Zero getBoundingClientRect() during pointermove (eliminates layout thrashing).
  */
+import { dprCap, lowPower } from "./quality";
 import type { StudioSound } from "./studio-sound";
 
 interface RopeNode {
@@ -147,7 +148,6 @@ export class ClotheslineEngine {
   private dotAwake = new Uint8Array(0);
   private dotTouchStamp = new Uint32Array(0);
   private activeDots: number[] = [];
-  private staticDotsCanvas: HTMLCanvasElement | null = null;
   private dotRipples: Array<{ x: number; y: number; age: number }> = [];
 
   constructor(stage: HTMLElement, canvas: HTMLCanvasElement, sound: StudioSound, cb: ClotheslineCallbacks) {
@@ -160,7 +160,7 @@ export class ClotheslineEngine {
     this.finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
     this.syncTheme();
 
-    this.motes = Array.from({ length: 18 }, () => ({
+    this.motes = Array.from({ length: lowPower ? 10 : 18 }, () => ({
       x: Math.random(),
       y: Math.random(),
       r: Math.random() * 1.8 + 0.7,
@@ -182,12 +182,7 @@ export class ClotheslineEngine {
   }
 
   public syncTheme(): void {
-    const nextDark = document.documentElement.classList.contains("dark");
-    const changed = this.isDark !== nextDark;
-    this.isDark = nextDark;
-    if (changed && this.springDotsActive) {
-      this.bakeStaticDots();
-    }
+    this.isDark = document.documentElement.classList.contains("dark");
   }
 
   private cancelDrag(): void {
@@ -378,7 +373,7 @@ export class ClotheslineEngine {
     this.width = window.innerWidth;
     this.height = window.innerHeight;
     this.isMobile = useTwoRopes(this.width, this.height);
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, dprCap);
 
     this.canvas.width = Math.floor(this.width * this.dpr);
     this.canvas.height = Math.floor(this.height * this.dpr);
@@ -414,16 +409,14 @@ export class ClotheslineEngine {
 
   /** Pre-allocate 28px stationery dot grid on fine-pointer desktop and bake static offscreen buffer */
   private rebuildDotGrid(): void {
-    const enable = this.finePointer && !this.reducedMotion && !this.isMobile;
+    const enable = this.finePointer && !this.reducedMotion && !this.isMobile && !lowPower;
     this.springDotsActive = enable;
-    document.documentElement.classList.toggle("has-spring-dots", enable);
     this.activeDots = [];
     this.dotRipples = [];
     if (!enable) {
       this.dotCount = 0;
       this.dotCols = 0;
       this.dotRows = 0;
-      this.staticDotsCanvas = null;
       return;
     }
 
@@ -466,33 +459,6 @@ export class ClotheslineEngine {
         k++;
       }
     }
-    this.bakeStaticDots();
-  }
-
-  private bakeStaticDots(): void {
-    if (!this.springDotsActive || this.dotCount === 0) return;
-    if (!this.staticDotsCanvas) {
-      this.staticDotsCanvas = document.createElement("canvas");
-    }
-    const c = this.staticDotsCanvas;
-    const targetW = Math.max(1, Math.floor(this.width * this.dpr));
-    const targetH = Math.max(1, Math.floor(this.height * this.dpr));
-    if (c.width !== targetW || c.height !== targetH) {
-      c.width = targetW;
-      c.height = targetH;
-    }
-    const sCtx = c.getContext("2d");
-    if (!sCtx) return;
-    sCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    sCtx.clearRect(0, 0, this.width, this.height);
-    const baseRgb = this.isDark ? "235, 224, 206" : "82, 68, 52";
-    const baseOpacity = this.isDark ? 0.11 : 0.145;
-    sCtx.fillStyle = `rgb(${baseRgb})`;
-    for (let i = 0; i < this.dotCount; i++) {
-      sCtx.globalAlpha = this.dotAlpha[i] * baseOpacity;
-      sCtx.fillRect(this.dotX[i] - 0.85, this.dotY[i] - 0.85, 1.7, 1.7);
-    }
-    sCtx.globalAlpha = 1;
   }
 
   /** Step damped spring physics ONLY over O(1) spatial bounds near pointer, ripples, and settling dots */
@@ -628,7 +594,7 @@ export class ClotheslineEngine {
     const newW = window.innerWidth;
     const newH = window.innerHeight;
     const newMobile = useTwoRopes(newW, newH);
-    const newDpr = Math.min(window.devicePixelRatio || 1, 2);
+    const newDpr = Math.min(window.devicePixelRatio || 1, dprCap);
 
     // Preserve relative screen positions while cards glide between one and two ropes.
     if (newMobile !== this.isMobile || this.ropes.length === 0) {
@@ -723,13 +689,17 @@ export class ClotheslineEngine {
 
   private findNearestRopeNode(x: number, y: number, maxDist: number): { ropeIdx: number; nodeIdx: number; dist: number } | null {
     let best: { ropeIdx: number; nodeIdx: number; dist: number } | null = null;
+    let bestSq = maxDist * maxDist;
     for (let r = 0; r < this.ropes.length; r++) {
       const nodes = this.ropes[r].nodes;
       for (let i = 1; i < nodes.length - 1; i++) {
         const n = nodes[i];
-        const d = Math.hypot(n.x - x, n.y - y);
-        if (d < maxDist && (!best || d < best.dist)) {
-          best = { ropeIdx: r, nodeIdx: i, dist: d };
+        const dx = n.x - x;
+        const dy = n.y - y;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < bestSq) {
+          bestSq = dSq;
+          best = { ropeIdx: r, nodeIdx: i, dist: Math.sqrt(dSq) };
         }
       }
     }
@@ -912,6 +882,7 @@ export class ClotheslineEngine {
 
       item.el.addEventListener("pointerleave", () => {
         item.hovered = false;
+        item.el.classList.remove("is-tilting");
         item.targetRx = 0;
         item.targetRy = 0;
         item.tiltRx = 0;
@@ -965,6 +936,9 @@ export class ClotheslineEngine {
       if (!item.hovered || !item.tiltDirty) continue;
       item.tiltRx += (item.targetRx - item.tiltRx) * ease;
       item.tiltRy += (item.targetRy - item.tiltRy) * ease;
+      // Follow the pointer directly: the CSS lift transition would otherwise
+      // restart every frame and fight the inline transform.
+      item.el.classList.add("is-tilting");
       item.innerEl.style.transform = `translate3d(0,-7px,0) scale(1.03) rotateX(${item.tiltRx.toFixed(2)}deg) rotateY(${item.tiltRy.toFixed(2)}deg)`;
       if (item.sheenEl) {
         item.sheenEl.style.setProperty("--mx", `${item.sheenX.toFixed(1)}%`);
@@ -972,6 +946,7 @@ export class ClotheslineEngine {
       }
       if (Math.abs(item.targetRx - item.tiltRx) < 0.04 && Math.abs(item.targetRy - item.tiltRy) < 0.04) {
         item.tiltDirty = false;
+        item.el.classList.remove("is-tilting");
       }
     }
   }
@@ -1136,38 +1111,25 @@ export class ClotheslineEngine {
     const h = this.height;
     ctx.clearRect(0, 0, w, h);
 
-    // 0. Interactive spring stationery dot-matrix (1 offscreen blit + O(activeDots) delta draw)
-    if (this.springDotsActive && this.dotCount > 0) {
-      if (this.staticDotsCanvas) {
-        ctx.drawImage(this.staticDotsCanvas, 0, 0, w, h);
+    // 0. Interactive spring stationery dot-matrix.
+    // The resting grid lives in the CSS `.studio-dotgrid` layer, so the canvas
+    // only paints the small set of displaced accent dots: no full-screen blit.
+    if (this.springDotsActive && this.activeDots.length > 0) {
+      const accentRgb = this.isDark ? "229, 106, 82" : "200, 75, 49";
+      for (let a = 0; a < this.activeDots.length; a++) {
+        const i = this.activeDots[a];
+        const ux = this.dotUx[i];
+        const uy = this.dotUy[i];
+        const disp = Math.abs(ux) + Math.abs(uy);
+        if (disp <= 1.2) continue;
+        const x = this.dotX[i] + ux;
+        const y = this.dotY[i] + uy;
+        ctx.fillStyle = `rgb(${accentRgb})`;
+        ctx.globalAlpha = Math.min(0.45, this.dotAlpha[i] * (0.11 + disp * 0.025));
+        const s = disp > 4 ? 2.4 : 2;
+        ctx.fillRect(x - s * 0.5, y - s * 0.5, s, s);
       }
-      if (this.activeDots.length > 0) {
-        const baseRgb = this.isDark ? "235, 224, 206" : "82, 68, 52";
-        const accentRgb = this.isDark ? "229, 106, 82" : "200, 75, 49";
-        const baseOpacity = this.isDark ? 0.11 : 0.145;
-        for (let a = 0; a < this.activeDots.length; a++) {
-          ctx.clearRect(this.dotX[this.activeDots[a]] - 1.5, this.dotY[this.activeDots[a]] - 1.5, 3, 3);
-        }
-        for (let a = 0; a < this.activeDots.length; a++) {
-          const i = this.activeDots[a];
-          const ux = this.dotUx[i];
-          const uy = this.dotUy[i];
-          const disp = Math.abs(ux) + Math.abs(uy);
-          const x = this.dotX[i] + ux;
-          const y = this.dotY[i] + uy;
-          if (disp > 1.2) {
-            ctx.fillStyle = `rgb(${accentRgb})`;
-            ctx.globalAlpha = Math.min(0.45, this.dotAlpha[i] * (baseOpacity + disp * 0.025));
-            const s = disp > 4 ? 2.4 : 2;
-            ctx.fillRect(x - s * 0.5, y - s * 0.5, s, s);
-          } else {
-            ctx.fillStyle = `rgb(${baseRgb})`;
-            ctx.globalAlpha = this.dotAlpha[i] * baseOpacity;
-            ctx.fillRect(x - 0.85, y - 0.85, 1.7, 1.7);
-          }
-        }
-        ctx.globalAlpha = 1;
-      }
+      ctx.globalAlpha = 1;
     }
 
     // 1. Subtle drifting sunlit dust motes (single fillStyle + globalAlpha, zero per-mote string alloc)

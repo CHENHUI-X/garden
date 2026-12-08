@@ -15,8 +15,9 @@
   --card: #fbf9f5;
   --ink: #161513;
   --ink-soft: rgba(22, 21, 19, 0.78);
-  --muted: #6f6b63;
+  --muted: #68645c;
   --accent: #c84b31;
+  --accent-ink: #b03a23;
   --accent-soft: rgba(200, 75, 49, 0.12);
   --cobalt: #23418f;
   --cobalt-soft: rgba(35, 65, 143, 0.1);
@@ -56,6 +57,7 @@ html.dark {
   --ink-soft: rgba(235, 229, 218, 0.82);
   --muted: #9a9285;
   --accent: #e56a52;
+  --accent-ink: #f07a62;
   --accent-soft: rgba(229, 106, 82, 0.16);
   --cobalt: #7c9ef0;
   --cobalt-soft: rgba(124, 158, 240, 0.14);
@@ -191,11 +193,6 @@ html.dark .studio-light {
   transition: opacity 0.3s var(--ease);
 }
 
-/* Desktop fine-pointer uses the live spring dot-matrix rendered inside #rope-canvas */
-html.has-spring-dots .studio-dotgrid {
-  opacity: 0;
-}
-
 /* Static sunlit shafts (single GPU-cached vector layer) */
 .studio-scenery {
   position: absolute;
@@ -312,9 +309,9 @@ html.dark .anime-layer img.visible {
 .paper-grain {
   position: fixed;
   inset: 0;
-  z-index: 45;
+  z-index: 11;
   pointer-events: none;
-  opacity: 0.78;
+  opacity: 0.72;
   background-image: url("/images/paper-grain.png");
   background-repeat: repeat;
   background-size: 128px 128px;
@@ -476,11 +473,11 @@ html.dark .box {
 }
 
 .brand-sub {
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.28em;
   padding-left: 0.28em;
-  color: var(--accent);
+  color: var(--accent-ink);
   text-transform: uppercase;
 }
 
@@ -492,6 +489,7 @@ html.dark .box {
 }
 
 .ctrl-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -530,6 +528,15 @@ html.dark .box {
   width: 14px;
   height: 14px;
   flex-shrink: 0;
+}
+
+/* Extend the compact controls to a comfortable touch target without visual bulk. */
+.ctrl-btn::before,
+.quick-pill::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: inherit;
 }
 
 .ctrl-label {
@@ -687,6 +694,23 @@ html.dark .ghost-word {
   z-index: 24;
 }
 
+.hanger:focus-within .hanger-inner {
+  transform: translateY(-7px) scale(1.03);
+}
+
+@media (forced-colors: active) {
+  .studio-cursor {
+    display: none !important;
+  }
+  html.has-custom-cursor,
+  html.has-custom-cursor body,
+  html.has-custom-cursor button,
+  html.has-custom-cursor a,
+  html.has-custom-cursor [role="button"] {
+    cursor: auto !important;
+  }
+}
+
 .hanger-btn {
   zoom: var(--hanger-zoom, 1);
   position: relative;
@@ -701,6 +725,10 @@ html.dark .ghost-word {
   position: relative;
   transform-style: preserve-3d;
   transition: transform 0.45s var(--ease-expo);
+}
+/* Pointer-driven tilt writes transform every frame; let it track directly. */
+.hanger.is-tilting .hanger-inner {
+  transition: none;
 }
 .hanger:hover .hanger-inner {
   will-change: transform;
@@ -1248,7 +1276,7 @@ html.dark .memo-front {
   display: flex;
   justify-content: space-between;
   gap: 6px;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -1458,6 +1486,7 @@ html.dark .gesture-hint {
 }
 
 .quick-pill {
+  position: relative;
   height: 30px;
   padding: 0 11px;
   border-radius: 999px;
@@ -1474,8 +1503,8 @@ html.dark .gesture-hint {
 }
 
 .quick-pill span.q-idx {
-  font-size: 9.5px;
-  color: var(--accent);
+  font-size: 10px;
+  color: var(--accent-ink);
   font-weight: 600;
 }
 
@@ -1828,7 +1857,7 @@ html.dark .gesture-hint {
   }
 
   .brand-sub {
-    font-size: 8.5px;
+    font-size: 10px;
     letter-spacing: 0.18em;
     padding-left: 0;
   }
@@ -1940,7 +1969,7 @@ html.dark .gesture-hint {
   .memo-footer {
     margin-top: 7px;
     padding-top: 5px;
-    font-size: 9px;
+    font-size: 10px;
   }
 
   .art-postcard {
@@ -2788,14 +2817,14 @@ html.dark .gesture-hint {
   }
 
   .memo-body {
-    font-size: 9.5px !important;
-    line-height: 1.5 !important;
-    min-height: 44px !important;
+    font-size: 10px !important;
+    line-height: 1.55 !important;
+    min-height: 46px !important;
     -webkit-line-clamp: 3 !important;
   }
 
   .memo-footer {
-    font-size: 8px !important;
+    font-size: 9.5px !important;
     margin-top: 5px !important;
     padding-top: 4px !important;
     justify-content: flex-end !important;
