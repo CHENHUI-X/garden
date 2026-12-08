@@ -11,6 +11,41 @@ import type { BookEngine } from "./book-engine";
 import type { VinylPlayerEngine } from "./vinyl-player";
 import { setRollingText, rollStatNumber } from "./rolling-digits";
 import { initGazeAvatars, setGazeAvatarsPaused } from "./gaze-avatar";
+import modalsCssUrl from "../styles/clothesline-modals.css?url";
+
+let modalsCssPromise: Promise<void> | null = null;
+let modalsCssReady = false;
+
+/** 弹窗样式按需加载，避免首屏下载/解析整块弹窗 CSS。 */
+function ensureModalsCss(): Promise<void> {
+  if (typeof document === "undefined") return Promise.resolve();
+  const existing = document.getElementById("studio-modals-css") as HTMLLinkElement | null;
+  if (existing?.dataset.loaded === "1" || existing?.sheet) {
+    modalsCssReady = true;
+    return Promise.resolve();
+  }
+  if (!modalsCssPromise) {
+    modalsCssPromise = new Promise<void>((resolve) => {
+      const link = existing ?? document.createElement("link");
+      link.id = "studio-modals-css";
+      link.rel = "stylesheet";
+      link.href = modalsCssUrl;
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        link.dataset.loaded = "1";
+        modalsCssReady = true;
+        resolve();
+      };
+      link.addEventListener("load", finish, { once: true });
+      link.addEventListener("error", finish, { once: true });
+      window.setTimeout(finish, 1500);
+      if (!existing) document.head.appendChild(link);
+    });
+  }
+  return modalsCssPromise;
+}
 
 function ensureWalineCss(): void {
   if (document.getElementById("studio-waline-css")) return;
@@ -353,6 +388,15 @@ function initStudio(): void {
   function openModal(key: string, sourceEl?: HTMLElement | null, slug?: string): void {
     const modal = modalMap[key];
     if (!modal || modalAnimating) return;
+    // 弹窗样式未就绪时先等 CSS，避免打开瞬间出现无样式内容
+    if (!modalsCssReady) {
+      modalAnimating = true;
+      void ensureModalsCss().then(() => {
+        modalAnimating = false;
+        openModal(key, sourceEl, slug);
+      });
+      return;
+    }
     if (key === "vinyl" && !vinylInst) {
       modalAnimating = true;
       void ensureVinyl().then(
@@ -656,10 +700,20 @@ function initStudio(): void {
     };
     const load = (el: HTMLImageElement, cb?: () => void) => {
       let triedFallback = false;
-      el.onload = () => {
+      el.decoding = "async";
+      el.setAttribute("fetchpriority", "low");
+      const done = () => {
         cb?.();
         el.onload = null;
         el.onerror = null;
+      };
+      el.onload = () => {
+        // 解码完成后再切换可见，避免整屏图片解码阻塞合成帧
+        if (typeof el.decode === "function") {
+          el.decode().then(done, done);
+        } else {
+          done();
+        }
       };
       el.onerror = () => {
         if (!triedFallback) {
@@ -774,7 +828,7 @@ function initStudio(): void {
         slot.innerHTML = `<p style="font-size:12px;color:var(--muted)">评论加载中...</p>`;
         try {
           if (!walineModPromise) {
-            walineModPromise = import(/* @vite-ignore */ "https://unpkg.com/@waline/client@3/dist/waline.js");
+            walineModPromise = import(/* @vite-ignore */ "https://cdn.jsdelivr.net/npm/@waline/client@3/dist/waline.js");
           }
           const mod = await walineModPromise;
           slot.innerHTML = "";
@@ -1055,9 +1109,15 @@ function initStudio(): void {
     renderSearch(searchInput?.value || "");
   }
 
+  let searchTimer = 0;
   searchInput?.addEventListener("input", () => {
     ensureSearchReady();
-    renderSearch(searchInput.value);
+    // 防抖：每次按键都对全文做 toLowerCase + 过滤 + 重建 innerHTML 成本较高
+    if (searchTimer) window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => {
+      searchTimer = 0;
+      renderSearch(searchInput.value);
+    }, 120);
   });
 
   // Auto-open modal when arriving via deep link (/?open=murmur, /posts/..., /about, etc.)
@@ -1083,6 +1143,22 @@ function initStudio(): void {
   });
 
   if (!reducedMotion) setTimeout(() => clothesline.sendBreezeWave(0.7), 280);
+
+  // 弹窗 CSS：仅在首次悬停可交互元素时预取，空闲时兜底；不阻塞首屏
+  const prefetchModals = () => { void ensureModalsCss(); };
+  const onModalsIntent = (e: Event) => {
+    if ((e.target as Element | null)?.closest("button, a, .hanger, [data-open-modal]")) {
+      document.removeEventListener("pointerover", onModalsIntent);
+      prefetchModals();
+    }
+  };
+  document.addEventListener("pointerover", onModalsIntent, { passive: true });
+  if ("requestIdleCallback" in window) {
+    window.requestIdleCallback(prefetchModals, { timeout: 2200 });
+  } else {
+    window.setTimeout(prefetchModals, 1400);
+  }
+
   document.dispatchEvent(new Event("studio-ready"));
 }
 

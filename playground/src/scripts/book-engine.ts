@@ -1295,7 +1295,7 @@ export class BookEngine {
     try {
       if (!this.walineModPromise) {
         this.walineModPromise = Promise.race([
-          import(/* @vite-ignore */ "https://unpkg.com/@waline/client@3/dist/waline.js"),
+          import(/* @vite-ignore */ "https://cdn.jsdelivr.net/npm/@waline/client@3/dist/waline.js"),
           new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 10000)),
         ]);
       }
