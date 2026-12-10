@@ -180,6 +180,26 @@ const latestMurmur = murmurs[0] ?? {
 
 const foundedMs = new Date("2026-05-01T00:00:00+08:00").getTime();
 const daysOnline = Math.max(1, Math.floor((Date.now() - foundedMs) / 86400000) + 1);
+
+// 二十四节气（近似日期）：构建期算一次，运行时零成本
+const SOLAR_TERMS: [number, number, string][] = [
+  [1, 6, "小寒"], [1, 20, "大寒"], [2, 4, "立春"], [2, 19, "雨水"],
+  [3, 5, "惊蛰"], [3, 20, "春分"], [4, 4, "清明"], [4, 20, "谷雨"],
+  [5, 5, "立夏"], [5, 21, "小满"], [6, 5, "芒种"], [6, 21, "夏至"],
+  [7, 7, "小暑"], [7, 22, "大暑"], [8, 7, "立秋"], [8, 23, "处暑"],
+  [9, 7, "白露"], [9, 23, "秋分"], [10, 8, "寒露"], [10, 23, "霜降"],
+  [11, 7, "立冬"], [11, 22, "小雪"], [12, 7, "大雪"], [12, 21, "冬至"],
+];
+function currentSolarTerm(now: Date): string {
+  const m = now.getMonth() + 1;
+  const d = now.getDate();
+  let name = "冬至";
+  for (const [tm, td, tn] of SOLAR_TERMS) {
+    if (tm < m || (tm === m && td <= d)) name = tn;
+  }
+  return name;
+}
+const solarTerm = currentSolarTerm(new Date());
 const walineServerUrl =
   import.meta.env.PUBLIC_WALINE_SERVER_URL || "https://waline-comment-smoky.vercel.app";
 
@@ -697,6 +717,7 @@ const searchIndex = {
       <div class="motto-block">
         <div class="motto-eyebrow lbl">EPIGRAPH · 题记</div>
         <p class="motto-text">「人无法同时拥有青春和对青春的感受」</p>
+        <p class="motto-meta lbl">在园 <span class="tabular-nums">{daysOnline}</span> 天 · {solarTerm}</p>
       </div>
 
       <div id="gesture-hint" class="gesture-hint" aria-live="polite">

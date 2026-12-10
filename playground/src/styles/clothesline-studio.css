@@ -1446,6 +1446,14 @@ html.dark .memo-front {
   letter-spacing: 0.02em;
 }
 
+.motto-meta {
+  margin: 7px 0 0;
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
 .gesture-hint {
   display: inline-flex;
   align-items: center;
@@ -2037,6 +2045,10 @@ html.dark .gesture-hint {
     font-size: 11.5px;
     opacity: 0.72;
     letter-spacing: 0.04em;
+  }
+
+  .motto-meta {
+    display: none;
   }
 
   .gesture-hint {
