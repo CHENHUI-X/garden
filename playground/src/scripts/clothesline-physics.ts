@@ -214,7 +214,7 @@ export class ClotheslineEngine {
   }
 
   /** Called once per frame by the single unified rAF loop in studio-main.ts */
-  public tick(dt: number, nowMs: number): void {
+  public tick(dt: number, nowMs: number, idle = false): void {
     if (this.paused) return;
     if (this.resizePending) {
       this.syncResizeInFrame();
@@ -226,7 +226,7 @@ export class ClotheslineEngine {
       this.physAccum = Math.min(FIXED_DT * 3, this.physAccum + dt);
       let steps = 0;
       while (this.physAccum >= FIXED_DT && steps < 3) {
-        this.stepPhysics(FIXED_DT, true);
+        this.stepPhysics(FIXED_DT, !idle);
         this.physAccum -= FIXED_DT;
         steps++;
       }
@@ -235,6 +235,31 @@ export class ClotheslineEngine {
       this.renderDOM(dt);
       this.renderCanvas(nowMs);
     }
+  }
+
+  /** Drop the pointer so the spring dot grid can go back to sleep after idle. */
+  public clearPointer(): void {
+    this.px = -999;
+    this.py = -999;
+  }
+
+  /** True when ropes, hangers, dot springs and ripples have all come to rest. */
+  public isSettled(): boolean {
+    if (this.dragRopeIdx >= 0 || this.dragPointerId >= 0) return false;
+    if (this.resizePending) return false;
+    if (this.activeDots.length > 0 || this.dotRipples.length > 0) return false;
+    if (performance.now() < this.tierGlideUntil) return false;
+    for (const item of this.items) {
+      if (item.tiltDirty || Math.abs(item.angVel) > 0.02) return false;
+    }
+    for (const rope of this.ropes) {
+      const nodes = rope.nodes;
+      for (let i = 1; i < nodes.length - 1; i++) {
+        const n = nodes[i];
+        if (Math.abs(n.x - n.ox) > 0.06 || Math.abs(n.y - n.oy) > 0.06) return false;
+      }
+    }
+    return true;
   }
 
   private collectItems(): void {
@@ -847,7 +872,18 @@ export class ClotheslineEngine {
     window.addEventListener("pointercancel", (e) => {
       if (e.pointerId === this.dragPointerId) this.cancelDrag();
     });
-    window.addEventListener("blur", () => this.cancelDrag());
+    window.addEventListener("blur", () => {
+      this.cancelDrag();
+      this.clearPointer();
+    });
+    window.addEventListener(
+      "pointerout",
+      (e) => {
+        // relatedTarget === null means the pointer left the document entirely.
+        if (!e.relatedTarget) this.clearPointer();
+      },
+      { passive: true }
+    );
 
     for (const item of this.items) {
       const btn = item.button;
@@ -952,7 +988,8 @@ export class ClotheslineEngine {
   }
 
   private stepPhysics(dt: number, withWind: boolean): void {
-    const damping = 0.986;
+    // Idle frames use stronger damping so the rope settles quickly and the loop can sleep.
+    const damping = withWind ? 0.986 : 0.94;
     const gravity = this.isMobile ? 0.34 : 0.44;
 
     for (let r = 0; r < this.ropes.length; r++) {
@@ -1040,7 +1077,7 @@ export class ClotheslineEngine {
         continue;
       }
 
-      const windTorque = Math.sin(this.time * 1.45 + nodeIdx * 0.7) * 0.055;
+      const windTorque = withWind ? Math.sin(this.time * 1.45 + nodeIdx * 0.7) * 0.055 : 0;
       const targetAngle = item.baseTilt + slopeDeg;
       const restoring = (targetAngle - item.angle) * 0.065;
       item.angVel = (item.angVel + restoring - accelX * 0.17 + windTorque) * 0.935;

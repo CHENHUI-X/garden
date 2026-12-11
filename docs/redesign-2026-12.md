@@ -170,3 +170,17 @@
   出现。现将 crease 提到翻页层之上，翻页全程保持书脊阴影连续。
 - 回归：封面首帧可见；开卷左侧为深色书板而非空白纸；正/反向翻页结束时书脊无跳变；
   `pnpm run playground:build` 通过。
+
+### 全站审查优化（2026-12-11）
+
+- 空闲休眠：`clothesline-physics` 增加 `isSettled()`，静止后主循环停止排帧；pointerdown/scroll/主题切换唤醒，blur/pointerout 清指针。实测空闲 2s 内 rAF 0（基线 120）。
+- 书册：字体/图片就绪后空闲预分页；低功耗档不做投机预分页（总工作量更高），首次打开时重建；封面/翻页/墨迹在低功耗与 reduced-motion 下直接落到终态。
+- 弹层焦点：打开记录触发元素、背景 `.top-bar/#clothesline-stage/.bottom-strip` inert、Tab 陷阱、Esc 关闭归还焦点；书册→留声机嵌套返回与灯箱焦点均处理；翻面同步 aria-hidden。
+- 触达区：移动端 ctrl-btn/quick-pill/book-tab/hw-chip 等命中区 ≥44px，320/360/375/420 无横向溢出，补 :active 按压反馈。
+- 低功耗装饰：壁纸轮换在弹层打开时暂停；lowPower 停止 scenery/halo/eq/唱片/VU 动画，aura 降为 blur(8px)；弹层打开暂停轮换。
+- gaze 改为按需 dynamic import（独立 12KB chunk），留声机预取增加 lowPower/saveData/网络条件。
+- 对比度与焦点环：强调色小字亮/暗均 ≥4.5:1；搜索、歌单输入、档案卡恢复 2px accent focus-visible。
+
+回归：构建通过；桌面/低端空闲 rAF 休眠、书册首开、弹层焦点、44px、对比度、lowPower CSS 均实测；`playground:build` 通过。
+
+遗留：文章深链静态阅读页、留声机首开分块渲染、字体自托管、书册评论按需加载、留声机 tablist 语义、真机 lowPower 复测。

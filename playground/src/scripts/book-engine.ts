@@ -9,6 +9,7 @@
  */
 import type { StudioSound } from "./studio-sound";
 import { setRollingText } from "./rolling-digits";
+import { lowPower } from "./quality";
 
 export interface PostMeta {
   slug: string;
@@ -84,6 +85,7 @@ export class BookEngine {
   private imageMetaCache = new Map<string, { w: number; h: number; ratio: number }>();
   private preloadedImageSrcs = new Set<string>();
   private closeLightbox: (() => void) | null = null;
+  private idleRebuildTimer = 0;
 
   private static readonly EDITORIAL_REACTIONS = [
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Ccircle cx='12' cy='12' r='11' fill='%23f7ece8' stroke='%23c84b31' stroke-width='1.1'/%3E%3Cpath d='M12 16.8s-4.7-2.9-4.7-6.3a2.7 2.7 0 0 1 4.7-1.8 2.7 2.7 0 0 1 4.7 1.8c0 3.4-4.7 6.3-4.7 6.3z' fill='%23c84b31'/%3E%3C/svg%3E",
@@ -148,7 +150,31 @@ export class BookEngine {
     this.bindControls();
     document.fonts.addEventListener("loadingdone", () => {
       this.paginationKey = "";
+      this.scheduleIdleRebuild();
     });
+  }
+
+  /**
+   * Re-paginate during an idle window while the book is closed so the next open
+   * hits the cached layout instead of paying the full paginate on the click.
+   */
+  private scheduleIdleRebuild(): void {
+    // On low-end hardware the speculative re-pagination costs more total work
+    // than it saves on first open; let the open path pay it once instead.
+    if (lowPower) return;
+    if (this.modal.classList.contains("is-open")) return;
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (conn?.saveData) return;
+    window.clearTimeout(this.idleRebuildTimer);
+    this.idleRebuildTimer = window.setTimeout(() => {
+      this.idleRebuildTimer = 0;
+      const run = () => {
+        if (this.modal.classList.contains("is-open")) return;
+        this.rebuild(false);
+      };
+      if ("requestIdleCallback" in window) window.requestIdleCallback(run, { timeout: 2500 });
+      else run();
+    }, 400);
   }
 
   private loadSourceData(): void {
@@ -1052,8 +1078,11 @@ export class BookEngine {
     this.inkRevealed = true;
     const blobs = Array.from(this.modal.querySelectorAll<SVGCircleElement>(".ink-blob"));
     if (!blobs.length) return;
-    if (this.reducedMotion) {
-      blobs.forEach((b) => b.setAttribute("r", "140"));
+    if (this.reducedMotion || lowPower) {
+      // Skip the per-frame feTurbulence/feDisplacementMap rasterization entirely:
+      // paint the final frame and release the mask right away.
+      blobs.forEach((b) => b.setAttribute("r", "145"));
+      this.modal.querySelector<SVGGElement>('[mask="url(#book-ink-mask)"]')?.removeAttribute("mask");
       return;
     }
     const delays = [0, 120, 210, 300];
@@ -1197,6 +1226,9 @@ export class BookEngine {
             this.applyCachedImageMeta();
             if (this.modal.classList.contains("is-open")) {
               this.rebuild(true);
+            } else {
+              // Book is closed: re-paginate later so probing never blocks the page.
+              this.scheduleIdleRebuild();
             }
           }
         };
@@ -1245,6 +1277,7 @@ export class BookEngine {
   private openPhotoLightbox(src: string, caption: string): void {
     if (!src) return;
     this.closeLightbox?.();
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const box = document.createElement("div");
     box.className = "book-lightbox";
     box.setAttribute("role", "dialog");
@@ -1260,8 +1293,32 @@ export class BookEngine {
       box.remove();
       if (this.closeLightbox === close) this.closeLightbox = null;
       window.removeEventListener("keydown", onKey, true);
+      if (previousFocus?.isConnected && previousFocus.getClientRects().length > 0) {
+        previousFocus.focus({ preventScroll: true });
+      }
     };
     const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Tab") {
+        const focusables = Array.from(box.querySelectorAll<HTMLElement>("button:not([disabled])")).filter(
+          (el) => el.getClientRects().length > 0
+        );
+        if (focusables.length) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement;
+          if (!box.contains(active)) {
+            ev.preventDefault();
+            first.focus();
+          } else if (ev.shiftKey && active === first) {
+            ev.preventDefault();
+            last.focus();
+          } else if (!ev.shiftKey && active === last) {
+            ev.preventDefault();
+            first.focus();
+          }
+        }
+        return;
+      }
       if (ev.key === "Escape") {
         ev.stopImmediatePropagation();
         close();
@@ -1273,6 +1330,7 @@ export class BookEngine {
     window.addEventListener("keydown", onKey, true);
     this.modal.appendChild(box);
     this.closeLightbox = close;
+    box.querySelector<HTMLElement>(".book-lightbox-close")?.focus({ preventScroll: true });
     this.sound.clipClick();
   }
 

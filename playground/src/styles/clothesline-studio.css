@@ -2988,3 +2988,80 @@ html.dark .gesture-hint {
     gap: 3px !important;
   }
 }
+
+/* ============================================================================
+   2026-12 refinement: touch targets, low-power decoration budget, contrast.
+   ============================================================================ */
+
+/* Touch targets: extend hit areas to 44px tall without visual bulk.
+   Insets account for the 1px border: the pseudo box is sized against the
+   padding box, so (height - 2px) + 2 * inset must reach 44px. */
+.ctrl-btn::before {
+  inset: -7px -1.5px;
+}
+
+.quick-pill::before {
+  inset: -8.5px -2px;
+}
+
+@media (max-width: 767px) {
+  .ctrl-btn {
+    min-width: 32px;
+    height: 32px;
+  }
+}
+
+.quick-pill:active,
+.book-tab:active,
+.hw-chip:active,
+.vinyl-pane-tab:active {
+  transform: scale(0.96);
+}
+
+/* Low-power: stop full-screen / decorative infinite animations. */
+html.low-power .studio-scenery {
+  animation: none;
+}
+
+html.low-power .vinyl-top-btn.is-playing .vinyl-mini-svg,
+html.low-power .book-vinyl-btn.is-playing .vinyl-mini-svg,
+html.low-power .art-vinyl-hang.is-playing .hang-vinyl-disc,
+html.low-power .art-vinyl-hang.is-playing .hang-vu-dots i {
+  animation: none;
+}
+
+html.low-power .art-vinyl-hang.is-playing .hang-vu-dots i {
+  transform: scaleY(0.5);
+}
+
+/* Contrast: small accent text needs the darker ink tone on paper/card. */
+.ctrl-btn[aria-pressed="true"],
+.vinyl-top-btn.is-playing,
+.book-vinyl-btn.is-playing {
+  color: var(--accent-ink);
+}
+
+/* The pressed pill sits on the paper top bar; a lighter tint keeps accent-ink >= 4.5:1. */
+html:not(.dark) .ctrl-btn[aria-pressed="true"] {
+  background: rgba(200, 75, 49, 0.08);
+}
+
+html.dark .quick-pill.primary span.q-idx {
+  color: var(--paper);
+}
+
+.quick-pill.primary:hover span.q-idx {
+  color: #fff;
+}
+
+html.dark .quick-pill.primary:hover span.q-idx {
+  color: var(--paper);
+}
+
+.hang-tag {
+  opacity: 1;
+}
+
+.hang-num {
+  color: var(--accent-ink);
+}

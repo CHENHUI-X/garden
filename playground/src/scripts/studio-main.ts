@@ -10,10 +10,42 @@ import { ClotheslineEngine } from "./clothesline-physics";
 import type { BookEngine } from "./book-engine";
 import type { VinylPlayerEngine } from "./vinyl-player";
 import { setRollingText, rollStatNumber } from "./rolling-digits";
-import { initGazeAvatars, setGazeAvatarsPaused } from "./gaze-avatar";
 import modalsCssUrl from "../styles/clothesline-modals.css?url";
 import { lowPower } from "./quality";
 import { currentSolarTerm } from "./solar-term";
+
+// The WebGL gaze rig is heavy (shaders + textures) and is never used on low-power
+// or touch devices, so keep it out of the first-paint chunk and load it on demand.
+type GazeModule = typeof import("./gaze-avatar");
+let gazeModule: GazeModule | null = null;
+let gazePromise: Promise<GazeModule> | null = null;
+
+function loadGaze(): Promise<GazeModule> {
+  if (gazeModule) return Promise.resolve(gazeModule);
+  if (!gazePromise) {
+    gazePromise = import("./gaze-avatar").then(
+      (mod) => {
+        gazeModule = mod;
+        return mod;
+      },
+      (err) => {
+        gazePromise = null;
+        throw err;
+      }
+    );
+  }
+  return gazePromise;
+}
+
+function initGaze(root: HTMLElement): void {
+  void loadGaze()
+    .then((mod) => mod.initGazeAvatars(root))
+    .catch(() => {});
+}
+
+function setGazePaused(root: HTMLElement, paused: boolean): void {
+  gazeModule?.setGazeAvatarsPaused(root, paused);
+}
 
 let modalsCssPromise: Promise<void> | null = null;
 let modalsCssReady = false;
@@ -68,7 +100,9 @@ function initStudio(): void {
   // first idle window so it never delays the first frame. Low-memory devices
   // and touch screens (no cursor to track) keep the static image.
   const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-  const bootGaze = () => { if (!lowPower && finePointer) initGazeAvatars(stage); };
+  const bootGaze = () => {
+    if (!lowPower && finePointer && !activeModal) initGaze(stage);
+  };
   if ("requestIdleCallback" in window) {
     window.requestIdleCallback(bootGaze, { timeout: lowPower ? 1400 : 600 });
   } else {
@@ -211,7 +245,43 @@ function initStudio(): void {
   let activeModal: HTMLElement | null = null;
   let returnToModalKey: string | null = null;
   let lastTriggerEl: HTMLElement | null = null;
+  let lastFocusEl: HTMLElement | null = null;
+  let nestedFocusEl: HTMLElement | null = null;
   let modalAnimating = false;
+
+  // Background regions are made inert while a dialog is open so Tab / screen
+  // readers cannot wander behind the modal.
+  const backgroundEls = [
+    document.querySelector<HTMLElement>(".top-bar"),
+    document.getElementById("clothesline-stage"),
+    document.querySelector<HTMLElement>(".bottom-strip"),
+  ].filter((el): el is HTMLElement => Boolean(el));
+
+  const setBackgroundInert = (on: boolean): void => {
+    for (const el of backgroundEls) {
+      if (on) el.setAttribute("inert", "");
+      else el.removeAttribute("inert");
+    }
+  };
+
+  const FOCUSABLE_SELECTOR =
+    'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+  const getFocusables = (root: HTMLElement): HTMLElement[] =>
+    Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+      (el) => el.getClientRects().length > 0
+    );
+
+  const isVisibleEl = (el: HTMLElement | null): el is HTMLElement =>
+    Boolean(el?.isConnected && el.getClientRects().length > 0);
+
+  // A trigger may be a non-focusable wrapper (e.g. .hanger); fall back to its
+  // first focusable child so closing a dialog can return focus sensibly.
+  const focusTarget = (el: HTMLElement | null): HTMLElement | null => {
+    if (!el) return null;
+    if (el.matches(FOCUSABLE_SELECTOR)) return el;
+    return el.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+  };
 
   const hintEl = document.getElementById("gesture-hint");
 
@@ -232,8 +302,20 @@ function initStudio(): void {
   let lastFrameTs = performance.now();
   let lastTickTs = 0;
   let loopRafId = 0;
+  let lastActivityTs = performance.now();
+  let idleCleared = false;
 
   function wakeMainLoop(): void {
+    lastActivityTs = performance.now();
+    idleCleared = false;
+    if (activeModal) {
+      // Physics stays paused behind dialogs; only keep the magnetic cursor alive.
+      if (loopRafId || document.hidden || !cursorActive || !cursorVisible || reducedMotion) return;
+      lastFrameTs = performance.now();
+      lastTickTs = 0;
+      loopRafId = requestAnimationFrame(mainLoop);
+      return;
+    }
     if (loopRafId || document.hidden) return;
     lastFrameTs = performance.now();
     lastTickTs = 0;
@@ -247,6 +329,14 @@ function initStudio(): void {
     const dt = Math.min(0.032, (now - lastFrameTs) / 1000 || 0.016);
     lastFrameTs = now;
 
+    // After a quiet spell, drop the pointer so the dot grid stops waking dots,
+    // and let physics settle without wind before the loop goes to sleep.
+    const idleMode = now - lastActivityTs > (lowPower ? 1200 : 2000);
+    if (idleMode && !idleCleared) {
+      idleCleared = true;
+      clothesline.clearPointer();
+    }
+
     // 1) Clothesline physics + dust + canvas (automatically pauses when modal open).
     // Low-memory devices step at 60Hz; the rope swing is slow enough that this is invisible.
     if (!activeModal && (!lowPower || now - lastTickTs >= 16)) {
@@ -254,7 +344,7 @@ function initStudio(): void {
         ? Math.min(0.032, (now - (lastTickTs || now - 16)) / 1000 || 0.016)
         : dt;
       lastTickTs = now;
-      clothesline.tick(tickDt, now);
+      clothesline.tick(tickDt, now, idleMode);
     }
 
     // 2) Magnetic cursor (only writes style when delta > 0.2px)
@@ -271,7 +361,16 @@ function initStudio(): void {
       }
     }
 
-    if ((!activeModal && !reducedMotion) || cursorMoving) {
+    // Idle sleep: everything settled, so stop scheduling frames entirely.
+    const canSleep =
+      !activeModal &&
+      !reducedMotion &&
+      !cursorMoving &&
+      idleMode &&
+      now - lastActivityTs > (lowPower ? 2600 : 3800) &&
+      clothesline.isSettled();
+
+    if (!canSleep && ((!activeModal && !reducedMotion) || cursorMoving)) {
       loopRafId = requestAnimationFrame(mainLoop);
     }
   }
@@ -289,6 +388,8 @@ function initStudio(): void {
   });
 
   window.addEventListener("resize", () => wakeMainLoop(), { passive: true });
+  window.addEventListener("pointerdown", wakeMainLoop, { passive: true });
+  window.addEventListener("scroll", wakeMainLoop, { passive: true });
 
   wakeMainLoop();
 
@@ -390,6 +491,9 @@ function initStudio(): void {
     const toggleFlip = () => {
       const flipped = dossierCard.classList.toggle("is-flipped");
       dossierCard.setAttribute("aria-pressed", String(flipped));
+      // Keep the hidden face out of the accessibility tree, mirroring the 3D flip.
+      dossierCard.querySelector<HTMLElement>(".dossier-front")?.setAttribute("aria-hidden", String(flipped));
+      dossierCard.querySelector<HTMLElement>(".dossier-back")?.setAttribute("aria-hidden", String(!flipped));
       sound.cardFlip();
     };
 
@@ -427,9 +531,19 @@ function initStudio(): void {
       );
       return;
     }
+    // Remember where focus came from so closing the dialog can restore it.
+    const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (!activeModal) {
+      const fromActive = activeEl && activeEl !== document.body ? focusTarget(activeEl) : null;
+      lastFocusEl = fromActive ?? focusTarget(sourceEl ?? null);
+      nestedFocusEl = null;
+    } else if (activeModal !== modal) {
+      if (activeEl && activeEl !== document.body) nestedFocusEl = activeEl;
+    }
+
     if (activeModal && activeModal !== modal) {
       if (activeModal === modalMap.about) {
-        setGazeAvatarsPaused(activeModal, true);
+        setGazePaused(activeModal, true);
       } else if (activeModal === bookModal) {
         bookInst?.cancelActiveTurn();
       }
@@ -455,12 +569,17 @@ function initStudio(): void {
     activeModal = modal;
     lastTriggerEl = sourceEl || null;
     clothesline.setPaused(true);
-    setGazeAvatarsPaused(stage, true);
+    setGazePaused(stage, true);
     setCursorState("default");
     sound.sheetSlide(true);
 
     modal.classList.add("is-open");
     modal.setAttribute("aria-hidden", "false");
+    setBackgroundInert(true);
+    if (key !== "search") {
+      // Move focus into the dialog; search keeps its own input focus below.
+      getFocusables(modal)[0]?.focus({ preventScroll: true });
+    }
 
     if (key === "book") {
       void ensureBook().then((b) => {
@@ -471,8 +590,8 @@ function initStudio(): void {
         if (slug) b.openChapterBySlug(slug);
       });
     } else if (key === "about") {
-      if (!lowPower && finePointer) initGazeAvatars(modal);
-      setGazeAvatarsPaused(modal, false);
+      if (!lowPower && finePointer) initGaze(modal);
+      setGazePaused(modal, false);
       runCountUp(modal);
     } else if (key === "search") {
       ensureSearchReady();
@@ -549,7 +668,7 @@ function initStudio(): void {
       }
       modal.setAttribute("aria-hidden", "true");
       if (modal === modalMap.about) {
-        setGazeAvatarsPaused(modal, true);
+        setGazePaused(modal, true);
       }
       activeModal = null;
       modalAnimating = false;
@@ -560,14 +679,19 @@ function initStudio(): void {
         bookModal.setAttribute("aria-hidden", "false");
         activeModal = bookModal;
         vinylInst?.syncMiniDockVisibility();
+        // Stay inert: the book is still open underneath.
+        const target = isVisibleEl(nestedFocusEl) ? nestedFocusEl : (getFocusables(bookModal)[0] ?? null);
+        target?.focus({ preventScroll: true });
         return;
       }
 
+      setBackgroundInert(false);
       clothesline.setPaused(false);
-      setGazeAvatarsPaused(stage, false);
+      setGazePaused(stage, false);
       clothesline.sendBreezeWave(0.5);
       wakeMainLoop();
       vinylInst?.syncMiniDockVisibility();
+      if (isVisibleEl(lastFocusEl)) lastFocusEl.focus({ preventScroll: true });
       if (window.location.search) {
         try {
           window.history.replaceState(null, "", "/");
@@ -630,6 +754,27 @@ function initStudio(): void {
   });
 
   window.addEventListener("keydown", (e) => {
+    // Trap Tab inside the open dialog. Lightboxes installed inside modals run
+    // their own trap (and handle Escape / arrows in capture phase).
+    if (e.key === "Tab" && activeModal && !document.querySelector(".book-lightbox")) {
+      const focusables = getFocusables(activeModal);
+      if (focusables.length) {
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (!activeModal.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        } else if (e.shiftKey && active === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       if (activeModal === modalMap.search) closeActiveModal();
@@ -690,6 +835,7 @@ function initStudio(): void {
     syncThemeBtn();
     sound.lampSwitch(isDark);
     clothesline.sendBreezeWave(0.45);
+    wakeMainLoop();
   });
 
   const soundBtn = document.getElementById("btn-sound");
@@ -752,22 +898,25 @@ function initStudio(): void {
     let cur = "a";
     window.setInterval(() => {
       if (!document.documentElement.classList.contains("anime-on") || document.hidden) return;
+      // The wallpaper sits behind an opaque modal: don't fetch/decode full-screen
+      // art that nobody can see.
+      if (activeModal || document.querySelector(".book-lightbox")) return;
       if (cur === "a") {
         imgB.classList.add("visible");
         imgA.classList.remove("visible");
         cur = "b";
         setTimeout(() => {
-          if (document.documentElement.classList.contains("anime-on") && !document.hidden) load(imgA);
+          if (document.documentElement.classList.contains("anime-on") && !document.hidden && !activeModal) load(imgA);
         }, 1600);
       } else {
         imgA.classList.add("visible");
         imgB.classList.remove("visible");
         cur = "a";
         setTimeout(() => {
-          if (document.documentElement.classList.contains("anime-on") && !document.hidden) load(imgB);
+          if (document.documentElement.classList.contains("anime-on") && !document.hidden && !activeModal) load(imgB);
         }, 1600);
       }
-    }, 30000);
+    }, lowPower ? 60000 : 30000);
   };
 
   try {
@@ -888,6 +1037,7 @@ function initStudio(): void {
   ) => {
     if (!items.length) return;
     closeMurmurLightbox?.();
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     let current = ((startIndex % items.length) + items.length) % items.length;
 
     const box = document.createElement("div");
@@ -962,9 +1112,33 @@ function initStudio(): void {
       box.remove();
       if (closeMurmurLightbox === close) closeMurmurLightbox = null;
       window.removeEventListener("keydown", onKey, true);
+      if (previousFocus?.isConnected && previousFocus.getClientRects().length > 0) {
+        previousFocus.focus({ preventScroll: true });
+      }
     };
 
     const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Tab") {
+        const focusables = Array.from(box.querySelectorAll<HTMLElement>("button:not([disabled])")).filter(
+          (el) => el.getClientRects().length > 0
+        );
+        if (focusables.length) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement;
+          if (!box.contains(active)) {
+            ev.preventDefault();
+            first.focus();
+          } else if (ev.shiftKey && active === first) {
+            ev.preventDefault();
+            last.focus();
+          } else if (!ev.shiftKey && active === last) {
+            ev.preventDefault();
+            first.focus();
+          }
+        }
+        return;
+      }
       if (ev.key === "Escape") {
         ev.preventDefault();
         ev.stopImmediatePropagation();
@@ -987,6 +1161,7 @@ function initStudio(): void {
     box.append(fig, controls);
     document.body.appendChild(box);
     closeMurmurLightbox = close;
+    closeBtn.focus({ preventScroll: true });
     sound.clipClick();
   };
 
@@ -1207,7 +1382,11 @@ function initStudio(): void {
     }, 2200);
   }
 
-  // 留声机引擎与样式：悬停入口或空闲时预取，首次点击不再等动态 import + CSS
+  // 留声机引擎与样式：悬停/点按入口或空闲时预取；低功耗、省流与慢速网络
+  // 交给首次点击时的动态 import，避免首屏白付 27.6KB JS + 20.2KB CSS。
+  const netConn = (navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  }).connection;
   const prefetchVinyl = () => { void ensureVinyl(); };
   const onVinylIntent = (e: Event) => {
     if (
@@ -1216,16 +1395,20 @@ function initStudio(): void {
       )
     ) {
       document.removeEventListener("pointerover", onVinylIntent);
+      document.removeEventListener("pointerdown", onVinylIntent);
       prefetchVinyl();
     }
   };
   document.addEventListener("pointerover", onVinylIntent, { passive: true });
-  window.setTimeout(() => {
-    if ("requestIdleCallback" in window) window.requestIdleCallback(prefetchVinyl, { timeout: 2000 });
-    else prefetchVinyl();
-  }, 2600);
+  document.addEventListener("pointerdown", onVinylIntent, { passive: true });
+  if (!lowPower && !netConn?.saveData && (!netConn?.effectiveType || netConn.effectiveType === "4g")) {
+    window.setTimeout(() => {
+      if ("requestIdleCallback" in window) window.requestIdleCallback(prefetchVinyl, { timeout: 2000 });
+      else prefetchVinyl();
+    }, 2600);
+  }
 
-  // 书册引擎与分页：悬停时先取模块，空闲时把页面预先排好，
+  // 书册引擎与分页：悬停/点按先取模块，空闲时把页面预先排好（低功耗档延后但不再跳过），
   // 首次打开直接显示封面，不再出现空白书页。
   const prefetchBook = () => { void ensureBook(); };
   const onBookIntent = (e: Event) => {
@@ -1235,19 +1418,24 @@ function initStudio(): void {
       )
     ) {
       document.removeEventListener("pointerover", onBookIntent);
+      document.removeEventListener("pointerdown", onBookIntent);
       prefetchBook();
     }
   };
   document.addEventListener("pointerover", onBookIntent, { passive: true });
-  if (!lowPower) {
+  document.addEventListener("pointerdown", onBookIntent, { passive: true });
+  if (!lowPower && !netConn?.saveData) {
     window.setTimeout(() => {
       const prebuild = () => {
         void ensureBook().then((b) => {
           if (!activeModal) b.rebuild(false);
         });
       };
-      if ("requestIdleCallback" in window) window.requestIdleCallback(prebuild, { timeout: 2000 });
-      else prebuild();
+      if ("requestIdleCallback" in window) {
+        window.requestIdleCallback(prebuild, { timeout: 2000 });
+      } else {
+        prebuild();
+      }
     }, 3000);
   }
 
