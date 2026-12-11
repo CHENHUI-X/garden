@@ -131,3 +131,29 @@
 
 - 320–360px 顶栏隐藏黑胶快捷与分隔线并收紧间距，最后一个「门厅」按钮不再被
   视口右缘裁切；小屏仍可从晾衣绳黑胶与键盘 M 打开唱片机。
+
+### 首开卡顿修复（2026-12-11）
+
+实测根因（桌面 1280×900 DPR2，冷缓存）：
+
+- 首次点击留声机时，click 处理器里首次 `new AudioContext()` 实测 108ms，第二次仅 0.7ms；
+  叠加动态 import 引擎/CSS，首开被拖到 ~120–180ms。
+- 播放列表 296 首一次性 `innerHTML` + 296 个 IntersectionObserver，开窗动画后 0.5s
+  出现 ~74ms 长任务（布局 58ms）。
+- 首屏空闲时 gaze 头像同步编译 WebGL shader 并上传两张纹理，形成 ~122–140ms 长任务。
+- 按需加载的弹窗 CSS 里带 `:root` 自定义属性，插入时会让整页样式失效重算。
+
+修复：
+
+- `StudioSound.warm()`：首次悬停可交互元素、滚动或触屏空闲时预建 AudioContext 与噪声
+  缓冲；click 路径不再初始化音频。
+- 留声机引擎/CSS 在悬停入口或空闲 2.6s 时预取；首次点击不再等待动态 import。
+- `holdRenderFor(480ms)` 让歌单只延后 DOM 构建、不延后网络请求；曲目按 36 行分块追加，
+  每块让出一帧，缩略图 `decoding="async"`。
+- gaze：使用 `KHR_parallel_shader_compile` 异步链接，纹理分两次任务上传；低功耗档与
+  触屏（无光标可追踪）直接保留静态头像。
+- 书册 `rebuild()` 延后到开窗 FLIP 结束后 480ms，不再与入场动画抢主线程。
+- Waline 变量迁到首屏 `clothesline-studio.css`，延后弹窗 CSS 插入不再触发全页重算。
+
+回归（桌面 DPR2）：首屏 5s 内无 >50ms 长任务；留声机首开 click→open 17.9–52ms，
+无 >50ms 掉帧，第二次 5–7ms；关于/碎碎念/友链/搜索首开均 ≤49ms；`playground:build` 通过。

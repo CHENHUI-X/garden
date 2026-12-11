@@ -172,12 +172,13 @@ function compileShader(
   gl: WebGLRenderingContext,
   type: number,
   source: string,
+  deferStatus = false,
 ): WebGLShader | null {
   const shader = gl.createShader(type);
   if (!shader) return null;
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+  if (!deferStatus && !gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
     gl.deleteShader(shader);
     return null;
   }
@@ -226,8 +227,13 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
   });
   if (!gl) return;
 
-  const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
+  // Compile/link off the main thread when the driver supports it. The old
+  // synchronous status check blocked ~140ms on first load / first modal open.
+  const parallel = gl.getExtension("KHR_parallel_shader_compile") as
+    | { COMPLETION_STATUS_KHR: number }
+    | null;
+  const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC, Boolean(parallel));
+  const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC, Boolean(parallel));
   if (!vs || !fs) return;
 
   const program = gl.createProgram();
@@ -237,7 +243,7 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
   gl.linkProgram(program);
   gl.deleteShader(vs);
   gl.deleteShader(fs);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+  if (!parallel && !gl.getProgramParameter(program, gl.LINK_STATUS)) {
     gl.deleteProgram(program);
     return;
   }
@@ -250,14 +256,6 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
 
-  gl.useProgram(program);
-  const aPos = gl.getAttribLocation(program, "aPos");
-  gl.enableVertexAttribArray(aPos);
-  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
-
-  gl.uniform1i(gl.getUniformLocation(program, "uTex"), 0);
-  gl.uniform1i(gl.getUniformLocation(program, "uMask"), 1);
-
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const cssExtent = Math.max(canvas.clientWidth || 180, canvas.clientHeight || 180);
   const size = Math.min(512, Math.max(128, Math.round(cssExtent * dpr)));
@@ -269,10 +267,10 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     canvas,
     gl,
     program,
-    uGazeLoc: gl.getUniformLocation(program, "uGaze"),
-    uBlinkLoc: gl.getUniformLocation(program, "uBlink"),
-    uHoverLoc: gl.getUniformLocation(program, "uHover"),
-    uWarmthLoc: gl.getUniformLocation(program, "uWarmth"),
+    uGazeLoc: null,
+    uBlinkLoc: null,
+    uHoverLoc: null,
+    uWarmthLoc: null,
     ready: false,
     visible: true,
     paused: false,
@@ -578,25 +576,78 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
 
   instances.set(canvas, inst);
 
+  let programReady = false;
+  let texturesReady = false;
+
+  const maybeReady = () => {
+    if (inst.ready || !programReady || !texturesReady) return;
+    inst.ready = true;
+    inst.rectDirty = true;
+    drawFrame();
+    canvas.dataset.gazeReady = "true";
+    if (!inst.paused && inst.visible) {
+      scheduleNextBlink(2600 + Math.random() * 1400);
+    }
+  };
+
+  const completeProgram = () => {
+    if (programReady || !instances.has(canvas)) return;
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      inst.destroy();
+      return;
+    }
+    gl.useProgram(program);
+    const aPos = gl.getAttribLocation(program, "aPos");
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+    gl.uniform1i(gl.getUniformLocation(program, "uTex"), 0);
+    gl.uniform1i(gl.getUniformLocation(program, "uMask"), 1);
+    inst.uGazeLoc = gl.getUniformLocation(program, "uGaze");
+    inst.uBlinkLoc = gl.getUniformLocation(program, "uBlink");
+    inst.uHoverLoc = gl.getUniformLocation(program, "uHover");
+    inst.uWarmthLoc = gl.getUniformLocation(program, "uWarmth");
+    programReady = true;
+    maybeReady();
+  };
+
+  if (parallel) {
+    const pollLink = () => {
+      if (!instances.has(canvas)) return;
+      if (gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
+        completeProgram();
+      } else {
+        window.setTimeout(pollLink, 24);
+      }
+    };
+    window.setTimeout(pollLink, 0);
+  } else {
+    completeProgram();
+  }
+
+  // Upload the two textures in separate tasks: doing both inside the idle
+  // callback's microtask tail made one ~120ms block on first load.
+  const uploadTextures = (baseImg: HTMLImageElement, maskImg: HTMLImageElement) => {
+    if (!canvas.isConnected || !instances.has(canvas)) return;
+    texBase = uploadTexture(gl, 0, baseImg);
+    if (!texBase) {
+      inst.destroy();
+      return;
+    }
+    window.setTimeout(() => {
+      if (!canvas.isConnected || !instances.has(canvas)) return;
+      texMask = uploadTexture(gl, 1, maskImg);
+      if (!texMask) {
+        inst.destroy();
+        return;
+      }
+      texturesReady = true;
+      maybeReady();
+    }, 0);
+  };
+
   Promise.all([loadImage(baseSrc), loadImage(maskSrc)])
     .then(([baseImg, maskImg]) => {
-      if (!canvas.isConnected) {
-        inst.destroy();
-        return;
-      }
-      texBase = uploadTexture(gl, 0, baseImg);
-      texMask = uploadTexture(gl, 1, maskImg);
-      if (!texBase || !texMask) {
-        inst.destroy();
-        return;
-      }
-      inst.ready = true;
-      inst.rectDirty = true;
-      drawFrame();
-      canvas.dataset.gazeReady = "true";
-      if (!inst.paused && inst.visible) {
-        scheduleNextBlink(2600 + Math.random() * 1400);
-      }
+      window.setTimeout(() => uploadTextures(baseImg, maskImg), 0);
     })
     .catch(() => {
       inst.destroy();

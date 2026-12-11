@@ -2561,48 +2561,9 @@ html.dark .curl-stage.is-mirror .curl-back-sheen {
 
 /* ============================================================================
    Editorial Warm-Paper Waline Guestbook Skin (Book & Murmur unified)
+   NOTE: the --waline-* variables live in clothesline-studio.css (first paint)
+   so this deferred sheet never invalidates inherited vars page-wide.
    ============================================================================ */
-:root {
-  --waline-font-size: 13.5px;
-  --waline-white: #fbf9f5;
-  --waline-light-grey: #8d867a;
-  --waline-dark-grey: #57524a;
-  --waline-theme-color: #c84b31;
-  --waline-active-color: #a73a24;
-  --waline-color: #161513;
-  --waline-bg-color: #fbf9f5;
-  --waline-bg-color-light: rgba(128, 118, 102, 0.07);
-  --waline-bg-color-hover: rgba(200, 75, 49, 0.09);
-  --waline-border-color: rgba(22, 21, 19, 0.14);
-  --waline-disable-bg-color: rgba(128, 118, 102, 0.08);
-  --waline-disable-color: #9e9689;
-  --waline-code-bg-color: #23201c;
-  --waline-bq-color: rgba(200, 75, 49, 0.07);
-  --waline-info-bg-color: rgba(128, 118, 102, 0.08);
-  --waline-info-color: #6f6b63;
-  --waline-info-font-size: 11px;
-  --waline-border: 1px solid rgba(22, 21, 19, 0.14);
-  --waline-avatar-radius: 50%;
-  --waline-box-shadow: none;
-}
-
-html.dark {
-  --waline-white: #1b1916;
-  --waline-light-grey: #9a9285;
-  --waline-dark-grey: #d2cabd;
-  --waline-theme-color: #e56a52;
-  --waline-active-color: #f0826c;
-  --waline-color: #ebe5da;
-  --waline-bg-color: #23201c;
-  --waline-bg-color-light: rgba(235, 229, 218, 0.06);
-  --waline-bg-color-hover: rgba(229, 106, 82, 0.14);
-  --waline-border-color: rgba(235, 229, 218, 0.14);
-  --waline-disable-bg-color: rgba(235, 229, 218, 0.06);
-  --waline-disable-color: #787166;
-  --waline-info-bg-color: rgba(235, 229, 218, 0.07);
-  --waline-info-color: #9a9285;
-  --waline-border: 1px solid rgba(235, 229, 218, 0.14);
-}
 
 .book-waline-wrap .wl-reaction,
 .pin-waline-slot .wl-reaction {

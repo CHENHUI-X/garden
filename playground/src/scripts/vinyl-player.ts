@@ -158,6 +158,8 @@ export class VinylPlayerEngine {
   private lyrics: LyricLine[] = [];
   private activeLyricIdx = -1;
   private loadingPromise: Promise<void> | null = null;
+  private renderGate: Promise<void> = Promise.resolve();
+  private trackRenderToken = 0;
   private thumbObserver: IntersectionObserver | null = null;
   private thumbQueue: HTMLImageElement[] = [];
   private thumbActiveCount = 0;
@@ -323,6 +325,12 @@ export class VinylPlayerEngine {
     }
     this.hydratePendingTrack();
     this.syncMiniDockVisibility();
+  }
+
+  /** Delay only the tracklist DOM build (the fetch can start now) until the open animation ends. */
+  public holdRenderFor(ms: number): void {
+    if (ms <= 0) return;
+    this.renderGate = new Promise((resolve) => window.setTimeout(resolve, ms));
   }
 
   private hydratePendingTrack(): void {
@@ -530,6 +538,7 @@ export class VinylPlayerEngine {
           if (this.trackCountEl) {
             this.trackCountEl.textContent = `共 ${parsed.length} 首`;
           }
+          await this.renderGate;
           this.renderTrackList();
           this.selectTrack(0, false);
           return;
@@ -579,48 +588,75 @@ export class VinylPlayerEngine {
     }
   }
 
-  private renderTrackList(): void {
-    if (!this.trackListEl) return;
-    this.thumbObserver?.disconnect();
-    this.thumbQueue = [];
-    this.thumbActiveCount = 0;
-
-    this.trackListEl.innerHTML = this.tracks
-      .map(
-        (t, idx) => `
+  private trackRowHtml(t: VinylTrack, idx: number): string {
+    return `
         <button type="button" class="track-row ${idx === this.currentIdx ? "is-active" : ""}" data-track-idx="${idx}">
           <span class="track-num lbl">${String(idx + 1).padStart(2, "0")}</span>
-          <img class="track-thumb" src="${VinylPlayerEngine.FALLBACK_COVER}" data-pic="${escapeHtml(t.pic)}" alt="" width="38" height="38" />
+          <img class="track-thumb" src="${VinylPlayerEngine.FALLBACK_COVER}" data-pic="${escapeHtml(t.pic)}" alt="" width="38" height="38" decoding="async" />
           <div class="track-meta">
             <span class="track-name">${escapeHtml(t.name)}</span>
             <span class="track-artist">${escapeHtml(t.artist)}</span>
           </div>
           <span class="track-eq" aria-hidden="true"><i></i><i></i><i></i></span>
         </button>
-      `
-      )
-      .join("");
+      `;
+  }
 
-    const imgs = Array.from(this.trackListEl.querySelectorAll<HTMLImageElement>("img[data-pic]"));
+  private observeThumbs(imgs: HTMLImageElement[]): void {
+    if (!imgs.length) return;
     if ("IntersectionObserver" in window) {
-      this.thumbObserver = new IntersectionObserver(
-        (entries) => {
-          for (const entry of entries) {
-            if (entry.isIntersecting) {
-              const img = entry.target as HTMLImageElement;
-              this.thumbObserver?.unobserve(img);
-              this.thumbQueue.push(img);
+      if (!this.thumbObserver) {
+        this.thumbObserver = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (entry.isIntersecting) {
+                const img = entry.target as HTMLImageElement;
+                this.thumbObserver?.unobserve(img);
+                this.thumbQueue.push(img);
+              }
             }
-          }
-          this.pumpThumbQueue();
-        },
-        { root: this.trackListEl, rootMargin: "120px" }
-      );
+            this.pumpThumbQueue();
+          },
+          { root: this.trackListEl, rootMargin: "120px" }
+        );
+      }
       imgs.forEach((img) => this.thumbObserver!.observe(img));
     } else {
       imgs.slice(0, 12).forEach((img) => this.thumbQueue.push(img));
       this.pumpThumbQueue();
     }
+  }
+
+  private renderTrackList(): void {
+    if (!this.trackListEl) return;
+    this.thumbObserver?.disconnect();
+    this.thumbQueue = [];
+    this.thumbActiveCount = 0;
+    const token = ++this.trackRenderToken;
+    this.trackListEl.innerHTML = "";
+
+    // Playlists can hold ~300 tracks. Rendering them all at once blocked the
+    // main thread for ~70ms right after the open animation. Build the first
+    // screenful immediately, then append the rest in yielded chunks.
+    const CHUNK = 36;
+    let idx = 0;
+    const step = () => {
+      if (token !== this.trackRenderToken || !this.trackListEl) return;
+      const end = Math.min(this.tracks.length, idx + CHUNK);
+      let html = "";
+      for (let i = idx; i < end; i++) html += this.trackRowHtml(this.tracks[i], i);
+      this.trackListEl.insertAdjacentHTML("beforeend", html);
+      const imgs = Array.from(
+        this.trackListEl.querySelectorAll<HTMLImageElement>("img[data-pic]:not([data-thumb-observed])")
+      );
+      imgs.forEach((img) => {
+        img.dataset.thumbObserved = "1";
+      });
+      this.observeThumbs(imgs);
+      idx = end;
+      if (idx < this.tracks.length) window.setTimeout(step, 16);
+    };
+    step();
   }
 
   private renderImmersiveLyrics(): void {

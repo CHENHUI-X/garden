@@ -66,8 +66,9 @@ function initStudio(): void {
 
   // The static portrait is already painted; compile the gaze shader after the
   // first idle window so it never delays the first frame. Low-memory devices
-  // keep the static image and skip the shader compile entirely.
-  const bootGaze = () => { if (!lowPower) initGazeAvatars(stage); };
+  // and touch screens (no cursor to track) keep the static image.
+  const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const bootGaze = () => { if (!lowPower && finePointer) initGazeAvatars(stage); };
   if ("requestIdleCallback" in window) {
     window.requestIdleCallback(bootGaze, { timeout: lowPower ? 1400 : 600 });
   } else {
@@ -75,7 +76,6 @@ function initStudio(): void {
   }
 
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
   const sound = new StudioSound();
 
   // ==========================================================================
@@ -464,13 +464,19 @@ function initStudio(): void {
 
     if (key === "book") {
       void ensureBook().then((b) => {
-        if (activeModal === bookModal) {
+        if (activeModal !== bookModal) return;
+        const build = () => {
+          if (activeModal !== bookModal) return;
           b.rebuild(false);
           if (slug) b.openChapterBySlug(slug);
-        }
+        };
+        // Let the composited FLIP finish before building pages, so the first
+        // open doesn't mix a heavy rebuild into the entrance animation.
+        if (reducedMotion || slug) build();
+        else window.setTimeout(build, 480);
       });
     } else if (key === "about") {
-      if (!lowPower) initGazeAvatars(modal);
+      if (!lowPower && finePointer) initGazeAvatars(modal);
       setGazeAvatarsPaused(modal, false);
       runCountUp(modal);
     } else if (key === "search") {
@@ -479,6 +485,8 @@ function initStudio(): void {
       setTimeout(() => input?.focus(), 60);
     } else if (key === "vinyl") {
       void ensureVinyl().then((v) => {
+        // Fetch may start now; the DOM render waits for the FLIP to finish.
+        v?.holdRenderFor(reducedMotion ? 0 : 480);
         v?.ensureLoaded();
         v?.syncMiniDockVisibility();
       });
@@ -1179,6 +1187,48 @@ function initStudio(): void {
   } else {
     window.setTimeout(prefetchModals, 1400);
   }
+
+  // 首次点击前预热音频上下文：new AudioContext() 在部分设备上要 ~100ms，
+  // 放在 click 处理器里会拖慢首次开窗。悬停意图 / 滚动时提前建好。
+  let audioWarmed = false;
+  const warmAudio = () => {
+    if (audioWarmed) return;
+    audioWarmed = true;
+    sound.warm();
+  };
+  const onAudioIntent = (e: Event) => {
+    if ((e.target as Element | null)?.closest("button, a, .hanger, [data-open-modal]")) {
+      document.removeEventListener("pointerover", onAudioIntent);
+      warmAudio();
+    }
+  };
+  document.addEventListener("pointerover", onAudioIntent, { passive: true });
+  window.addEventListener("scroll", warmAudio, { once: true, passive: true });
+  if (window.matchMedia("(hover: none)").matches) {
+    // 触屏没有 hover 意图；等首屏动画结束后再预热，避免和入场动画抢主线程
+    window.setTimeout(() => {
+      if ("requestIdleCallback" in window) window.requestIdleCallback(warmAudio, { timeout: 1800 });
+      else warmAudio();
+    }, 2200);
+  }
+
+  // 留声机引擎与样式：悬停入口或空闲时预取，首次点击不再等动态 import + CSS
+  const prefetchVinyl = () => { void ensureVinyl(); };
+  const onVinylIntent = (e: Event) => {
+    if (
+      (e.target as Element | null)?.closest(
+        '[data-action="vinyl"], [data-open-modal="vinyl"], [data-mini-toggle]'
+      )
+    ) {
+      document.removeEventListener("pointerover", onVinylIntent);
+      prefetchVinyl();
+    }
+  };
+  document.addEventListener("pointerover", onVinylIntent, { passive: true });
+  window.setTimeout(() => {
+    if ("requestIdleCallback" in window) window.requestIdleCallback(prefetchVinyl, { timeout: 2000 });
+    else prefetchVinyl();
+  }, 2600);
 
   document.dispatchEvent(new Event("studio-ready"));
 }

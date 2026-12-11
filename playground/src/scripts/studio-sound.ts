@@ -35,7 +35,17 @@ export class StudioSound {
     return this.enabled;
   }
 
-  private ensureContext(): AudioContext | null {
+  /**
+   * Build the AudioContext and shared noise buffer ahead of the first click.
+   * `new AudioContext()` can take ~100ms; doing it inside the click handler
+   * stalls the modal open. Call from a pointer-intent or idle moment instead.
+   */
+  public warm(): void {
+    if (!this.enabled) return;
+    this.ensureContext(false);
+  }
+
+  private ensureContext(resume = true): AudioContext | null {
     if (!this.enabled) return null;
     if (typeof window === "undefined") return null;
     const AudioCtx =
@@ -46,7 +56,7 @@ export class StudioSound {
     if (!this.ctx) {
       this.ctx = new AudioCtx();
     }
-    if (this.ctx.state === "suspended") {
+    if (resume && this.ctx.state === "suspended") {
       this.ctx.resume().catch(() => {});
     }
     if (!this.noiseBuffer && this.ctx) {
