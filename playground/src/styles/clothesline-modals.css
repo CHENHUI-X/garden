@@ -1220,7 +1220,7 @@ html.dark .book-edge-right {
     rgba(22, 17, 12, 0.08) 66%,
     transparent 100%
   );
-  z-index: 14;
+  z-index: 19;
   pointer-events: none;
   transition: opacity 0.45s var(--ease);
 }
@@ -1272,6 +1272,13 @@ html.dark .book-edge-right {
 }
 
 .book-shell.is-closed .book-slot-left {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Cover opening: the frontispiece rides on the board's back face, so the
+   left paper slot must stay hidden until the board has landed flat. */
+.book-shell.is-cover-opening .book-slot-left {
   opacity: 0;
   pointer-events: none;
 }

@@ -465,15 +465,10 @@ function initStudio(): void {
     if (key === "book") {
       void ensureBook().then((b) => {
         if (activeModal !== bookModal) return;
-        const build = () => {
-          if (activeModal !== bookModal) return;
-          b.rebuild(false);
-          if (slug) b.openChapterBySlug(slug);
-        };
-        // Let the composited FLIP finish before building pages, so the first
-        // open doesn't mix a heavy rebuild into the entrance animation.
-        if (reducedMotion || slug) build();
-        else window.setTimeout(build, 480);
+        // Pages are usually pre-built during idle; if not, build now so the
+        // cover is painted in the same frame instead of showing a blank spread.
+        b.rebuild(false);
+        if (slug) b.openChapterBySlug(slug);
       });
     } else if (key === "about") {
       if (!lowPower && finePointer) initGazeAvatars(modal);
@@ -1229,6 +1224,32 @@ function initStudio(): void {
     if ("requestIdleCallback" in window) window.requestIdleCallback(prefetchVinyl, { timeout: 2000 });
     else prefetchVinyl();
   }, 2600);
+
+  // 书册引擎与分页：悬停时先取模块，空闲时把页面预先排好，
+  // 首次打开直接显示封面，不再出现空白书页。
+  const prefetchBook = () => { void ensureBook(); };
+  const onBookIntent = (e: Event) => {
+    if (
+      (e.target as Element | null)?.closest(
+        '[data-action="book"], [data-open-modal="book"]'
+      )
+    ) {
+      document.removeEventListener("pointerover", onBookIntent);
+      prefetchBook();
+    }
+  };
+  document.addEventListener("pointerover", onBookIntent, { passive: true });
+  if (!lowPower) {
+    window.setTimeout(() => {
+      const prebuild = () => {
+        void ensureBook().then((b) => {
+          if (!activeModal) b.rebuild(false);
+        });
+      };
+      if ("requestIdleCallback" in window) window.requestIdleCallback(prebuild, { timeout: 2000 });
+      else prebuild();
+    }, 3000);
+  }
 
   document.dispatchEvent(new Event("studio-ready"));
 }

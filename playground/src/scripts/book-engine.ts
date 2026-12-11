@@ -256,6 +256,7 @@ export class BookEngine {
     this.dragCurl = null;
     this.dragLeaf = null;
     this.stage.classList.remove("is-dragging-page");
+    this.shell.classList.remove("is-cover-opening");
     this.shell.querySelectorAll(".curl-stage, .flip-leaf").forEach((el) => el.remove());
     this.castLeft.style.opacity = "0";
     this.castLeft.style.transform = "";
@@ -1657,7 +1658,14 @@ export class BookEngine {
     const closingToCover = !this.isMobile && fromSpread > 0 && toSpread === 0;
     const isHardcover = openingFromCover || closingToCover;
 
-    if (openingFromCover) this.shell.classList.remove("is-closed");
+    if (openingFromCover) {
+      // Keep the left paper slot hidden while the front board swings open: the
+      // frontispiece is printed on the board's back face and only lands on the
+      // left half at the end. Showing an empty sheet behind it reads as a blank
+      // page flash; the dark back board is the correct surface underneath.
+      this.shell.classList.add("is-cover-opening");
+      this.shell.classList.remove("is-closed");
+    }
     if (closingToCover) this.shell.classList.add("is-closed");
 
     // Interior paper sheets use the realistic diagonal corner-peel curl engine!
@@ -1770,6 +1778,7 @@ export class BookEngine {
         this.activeFlipRaf = requestAnimationFrame(frame);
       } else {
         leaf!.remove();
+        this.shell.classList.remove("is-cover-opening");
         this.castLeft.style.opacity = "0";
         this.castLeft.style.transform = "";
         this.castRight.style.opacity = "0";
