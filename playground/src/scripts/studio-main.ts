@@ -13,6 +13,7 @@ import { setRollingText, rollStatNumber } from "./rolling-digits";
 import { initGazeAvatars, setGazeAvatarsPaused } from "./gaze-avatar";
 import modalsCssUrl from "../styles/clothesline-modals.css?url";
 import { lowPower } from "./quality";
+import { currentSolarTerm } from "./solar-term";
 
 let modalsCssPromise: Promise<void> | null = null;
 let modalsCssReady = false;
@@ -786,6 +787,8 @@ function initStudio(): void {
 
   const clockEl = document.getElementById("live-clock");
   const daysEl = document.getElementById("live-days");
+  const mottoDaysEl = document.getElementById("motto-days");
+  const mottoTermEl = document.getElementById("motto-term");
   const FOUNDED_MS = new Date("2026-05-01T00:00:00+08:00").getTime();
   const cnTimeFmt = (() => {
     try {
@@ -810,12 +813,14 @@ function initStudio(): void {
       }
       setRollingText(clockEl, timeText, { staggerMs: 28 });
     }
+    const diff = Math.max(1, Math.floor((Date.now() - FOUNDED_MS) / 86400000) + 1);
     if (daysEl) {
-      const diff = Math.max(1, Math.floor((Date.now() - FOUNDED_MS) / 86400000) + 1);
       setRollingText(daysEl, String(diff), { staggerMs: 28 });
       const statDays = document.getElementById("stat-days-num");
       if (statDays) statDays.dataset.countTarget = String(diff);
     }
+    if (mottoDaysEl) mottoDaysEl.textContent = String(diff);
+    if (mottoTermEl) mottoTermEl.textContent = currentSolarTerm(new Date());
   };
   updateTime();
   window.setInterval(() => {
