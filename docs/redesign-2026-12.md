@@ -118,3 +118,11 @@
   纯 CSS 微旋转，无图片、无脚本；移动端随文档流换行。
 - 时间线、黑胶墙照片流、便签拖拽磁贴按权衡暂缓，理由见 P1 列表。
 - 回归：桌面/低端 60fps，p95 16.8ms，无长任务；`pnpm run playground:build` 通过。
+
+### 修复（2026-12-11，评审发现）
+
+- 页脚「在园 N 天 · 节气」原为构建期静态值，会与顶栏实时天数不一致、节气在边界后过期；
+  现将节气表抽到 `playground/src/scripts/solar-term.ts`，构建期与运行期共用，
+  并在既有 `updateTime()` 计时器中同步页脚天数与节气。
+- 节气日期改用 `Intl.DateTimeFormat` 的 `Asia/Shanghai` 日期，CI（UTC）与本地构建一致。
+- 贴纸组补 `role="group"`，使 `aria-label="日常关键词"` 对辅助技术生效。
