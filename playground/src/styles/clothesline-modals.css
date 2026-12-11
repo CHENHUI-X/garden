@@ -374,6 +374,35 @@ html.dark .dossier-back {
   color: var(--ink-soft);
 }
 
+/* 日常关键词：像随手贴上的纸标签，纯 CSS 轻微错角 */
+.about-stickers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 18px 0 4px;
+}
+
+.about-sticker {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 13px 4px;
+  font-family: var(--font-serif);
+  font-size: 13.5px;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  color: var(--accent-ink);
+  background: var(--sheet);
+  border: 1px solid color-mix(in oklab, var(--accent) 26%, var(--rule));
+  border-radius: 3px;
+  box-shadow: 0 3px 8px -5px rgba(24, 19, 13, 0.35);
+  transform: rotate(var(--r, -1.5deg));
+}
+
+.about-sticker.s1 { --r: -2deg; }
+.about-sticker.s2 { --r: 1.4deg; }
+.about-sticker.s3 { --r: -0.8deg; }
+.about-sticker.s4 { --r: 2deg; }
+
 .stats-ribbon {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
