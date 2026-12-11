@@ -70,9 +70,9 @@
 
 ### P1（后续）
 
-- 关于页时间线 + 技能贴纸（静态 SVG）。
-- 黑胶墙照片流（仅 high 档，离屏暂停）。
-- 便签墙拖拽磁贴（pointer events，持久化到 localStorage）。
+- 关于弹层时间线：现有 dossier + story cards + 计数统计已覆盖，暂不叠加。
+- 黑胶墙照片流（仅 high 档，离屏暂停）：面积大、收益有限，暂缓。
+- 便签墙拖拽磁贴（pointer events，持久化到 localStorage）：与晾衣绳拖拽交互重叠，暂缓。
 
 ### P2（不做）
 
