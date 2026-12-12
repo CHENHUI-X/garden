@@ -1,8 +1,3 @@
-/* 弹窗样式在 clothesline-modals.css 中按需加载；到达前先保持隐藏，避免首屏闪现。 */
-.sheet-modal {
-  display: none;
-}
-
 /* ============================================================================
    CHENHUI — Tactile Clothesline & 3D Hardcover Book Studio
    Design foundation adapted from MotionSites Shelf Hero + Bookshop craft.
@@ -1521,6 +1516,26 @@ html.dark .gesture-hint {
   width: 13px;
   height: 13px;
   color: var(--accent);
+}
+
+.studio-load-status {
+  position: fixed;
+  top: calc(78px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  pointer-events: none;
+  padding: 6px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink-soft);
+  font: 12px var(--font-sans);
+  white-space: nowrap;
+}
+
+.studio-load-status:empty {
+  display: none;
 }
 
 .quick-nav {
@@ -3054,8 +3069,12 @@ html.dark .quick-pill.primary span.q-idx {
   color: #fff;
 }
 
-html.dark .quick-pill.primary:hover span.q-idx {
+html.dark .quick-pill.primary:hover {
   color: var(--paper);
+}
+
+html.dark .quick-pill.primary:hover span.q-idx {
+  color: inherit;
 }
 
 .hang-tag {

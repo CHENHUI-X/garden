@@ -10,6 +10,7 @@ import { ClotheslineEngine } from "./clothesline-physics";
 import type { BookEngine } from "./book-engine";
 import type { VinylPlayerEngine } from "./vinyl-player";
 import { setRollingText, rollStatNumber } from "./rolling-digits";
+import { lazyStylesheet } from "./lazy-stylesheet";
 import modalsCssUrl from "../styles/clothesline-modals.css?url";
 import { lowPower } from "./quality";
 import { currentSolarTerm } from "./solar-term";
@@ -47,39 +48,8 @@ function setGazePaused(root: HTMLElement, paused: boolean): void {
   gazeModule?.setGazeAvatarsPaused(root, paused);
 }
 
-let modalsCssPromise: Promise<void> | null = null;
+const loadModalsCss = lazyStylesheet("studio-modals-css", modalsCssUrl);
 let modalsCssReady = false;
-
-/** 弹窗样式按需加载，避免首屏下载/解析整块弹窗 CSS。 */
-function ensureModalsCss(): Promise<void> {
-  if (typeof document === "undefined") return Promise.resolve();
-  const existing = document.getElementById("studio-modals-css") as HTMLLinkElement | null;
-  if (existing?.dataset.loaded === "1" || existing?.sheet) {
-    modalsCssReady = true;
-    return Promise.resolve();
-  }
-  if (!modalsCssPromise) {
-    modalsCssPromise = new Promise<void>((resolve) => {
-      const link = existing ?? document.createElement("link");
-      link.id = "studio-modals-css";
-      link.rel = "stylesheet";
-      link.href = modalsCssUrl;
-      let done = false;
-      const finish = () => {
-        if (done) return;
-        done = true;
-        link.dataset.loaded = "1";
-        modalsCssReady = true;
-        resolve();
-      };
-      link.addEventListener("load", finish, { once: true });
-      link.addEventListener("error", finish, { once: true });
-      window.setTimeout(finish, 1500);
-      if (!existing) document.head.appendChild(link);
-    });
-  }
-  return modalsCssPromise;
-}
 
 function ensureWalineCss(): void {
   if (document.getElementById("studio-waline-css")) return;
@@ -196,21 +166,25 @@ function initStudio(): void {
   // ==========================================================================
   const vinylModal = document.getElementById("modal-vinyl");
   let bookInst: BookEngine | null = null;
-  let bookPromise: Promise<BookEngine> | null = null;
+  let bookPromise: Promise<BookEngine | null> | null = null;
   let vinylInst: VinylPlayerEngine | null = null;
   let vinylPromise: Promise<VinylPlayerEngine | null> | null = null;
 
-  const ensureBook = (): Promise<BookEngine> => {
-    if (bookInst) return Promise.resolve(bookInst);
+  const ensureBook = (): Promise<BookEngine | null> => {
     if (!bookPromise) {
-      bookPromise = import("./book-engine").then(
-        ({ BookEngine: BookCls }) => {
-          bookInst = new BookCls(bookModal, sound);
+      // Pagination reads computed page dimensions, including when it runs during idle.
+      bookPromise = Promise.all([loadModalsCss(), import("./book-engine")]).then(
+        ([styled, { BookEngine }]) => {
+          if (!styled) {
+            bookPromise = null;
+            return null;
+          }
+          bookInst = new BookEngine(bookModal, sound);
           return bookInst;
         },
-        (err) => {
+        () => {
           bookPromise = null;
-          throw err;
+          return null;
         }
       );
     }
@@ -219,17 +193,19 @@ function initStudio(): void {
 
   const ensureVinyl = (): Promise<VinylPlayerEngine | null> => {
     if (!vinylModal) return Promise.resolve(null);
-    if (vinylInst) return Promise.resolve(vinylInst);
     if (!vinylPromise) {
       vinylPromise = import("./vinyl-player").then(
-        async ({ VinylPlayerEngine: VinylCls, ensureVinylCss }) => {
-          await ensureVinylCss();
-          vinylInst = new VinylCls(vinylModal, sound);
+        async ({ VinylPlayerEngine, ensureVinylCss }) => {
+          if (!(await ensureVinylCss())) {
+            vinylPromise = null;
+            return null;
+          }
+          vinylInst = new VinylPlayerEngine(vinylModal, sound);
           return vinylInst;
         },
-        (err) => {
+        () => {
           vinylPromise = null;
-          throw err;
+          return null;
         }
       );
     }
@@ -248,6 +224,8 @@ function initStudio(): void {
   let lastFocusEl: HTMLElement | null = null;
   let nestedFocusEl: HTMLElement | null = null;
   let modalAnimating = false;
+  const loadStatus = document.getElementById("studio-load-status")!;
+  let loadStatusTimer = 0;
 
   // Background regions are made inert while a dialog is open so Tab / screen
   // readers cannot wander behind the modal.
@@ -509,26 +487,27 @@ function initStudio(): void {
   function openModal(key: string, sourceEl?: HTMLElement | null, slug?: string): void {
     const modal = modalMap[key];
     if (!modal || modalAnimating) return;
-    // 弹窗样式未就绪时先等 CSS，避免打开瞬间出现无样式内容
-    if (!modalsCssReady) {
+    window.clearTimeout(loadStatusTimer);
+    loadStatus.textContent = "";
+    const needsBook = key === "book" && !bookInst;
+    const needsVinyl = key === "vinyl" && !vinylInst;
+    if (!modalsCssReady || needsBook || needsVinyl) {
       modalAnimating = true;
-      void ensureModalsCss().then(() => {
+      loadStatusTimer = window.setTimeout(() => {
+        loadStatus.textContent = "正在加载…";
+      }, 400);
+      const engine = needsBook ? ensureBook() : needsVinyl ? ensureVinyl() : true;
+      void Promise.all([loadModalsCss(), engine]).then(([styled, ready]) => {
+        window.clearTimeout(loadStatusTimer);
         modalAnimating = false;
-        openModal(key, sourceEl, slug);
-      });
-      return;
-    }
-    if (key === "vinyl" && !vinylInst) {
-      modalAnimating = true;
-      void ensureVinyl().then(
-        (v) => {
-          modalAnimating = false;
-          if (v) openModal(key, sourceEl, slug);
-        },
-        () => {
-          modalAnimating = false;
+        modalsCssReady = styled;
+        if (styled && ready) {
+          openModal(key, sourceEl, slug);
+        } else {
+          loadStatus.textContent = "加载失败，点一下入口重试";
+          loadStatusTimer = window.setTimeout(() => { loadStatus.textContent = ""; }, 4000);
         }
-      );
+      });
       return;
     }
     // Remember where focus came from so closing the dialog can restore it.
@@ -582,13 +561,8 @@ function initStudio(): void {
     }
 
     if (key === "book") {
-      void ensureBook().then((b) => {
-        if (activeModal !== bookModal) return;
-        // Pages are usually pre-built during idle; if not, build now so the
-        // cover is painted in the same frame instead of showing a blank spread.
-        b.rebuild(false);
-        if (slug) b.openChapterBySlug(slug);
-      });
+      bookInst?.rebuild(false);
+      if (slug) bookInst?.openChapterBySlug(slug);
     } else if (key === "about") {
       if (!lowPower && finePointer) initGaze(modal);
       setGazePaused(modal, false);
@@ -1344,7 +1318,7 @@ function initStudio(): void {
   if (!reducedMotion) setTimeout(() => clothesline.sendBreezeWave(0.7), 280);
 
   // 弹窗 CSS：仅在首次悬停可交互元素时预取，空闲时兜底；不阻塞首屏
-  const prefetchModals = () => { void ensureModalsCss(); };
+  const prefetchModals = () => { void loadModalsCss(); };
   const onModalsIntent = (e: Event) => {
     if ((e.target as Element | null)?.closest("button, a, .hanger, [data-open-modal]")) {
       document.removeEventListener("pointerover", onModalsIntent);
@@ -1428,7 +1402,7 @@ function initStudio(): void {
     window.setTimeout(() => {
       const prebuild = () => {
         void ensureBook().then((b) => {
-          if (!activeModal) b.rebuild(false);
+          if (!activeModal) b?.rebuild(false);
         });
       };
       if ("requestIdleCallback" in window) {

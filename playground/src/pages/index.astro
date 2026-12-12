@@ -243,6 +243,8 @@ const searchIndex = {
       <link rel="stylesheet" href={studioFonts} />
       <link rel="stylesheet" href={caveatFont} />
     </noscript>
+    <!-- Dialog contents are in the HTML, while their layout styles load on demand. -->
+    <style is:inline>[role="dialog"][aria-hidden="true"] { display: none; }</style>
     <!-- Anti-FOUC theme bootstrap before first paint -->
     <script is:inline>
       (function () {
@@ -719,6 +721,8 @@ const searchIndex = {
         <button type="button" class="quick-pill" data-open-modal="vinyl"><span class="q-idx">05</span> 留声机</button>
       </nav>
     </footer>
+
+    <output id="studio-load-status" class="studio-load-status" aria-live="polite"></output>
 
     <!-- Custom Magnetic Cursor (Desktop Fine Pointer Only) -->
     <div id="studio-cursor" class="studio-cursor" aria-hidden="true">

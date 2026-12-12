@@ -3220,12 +3220,6 @@ html.dark .pin-waline-slot .wl-panel {
     padding-left: 0;
   }
 
-  .brand-sub {
-    font-size: 8.5px;
-    letter-spacing: 0.18em;
-    padding-left: 0;
-  }
-
   .ctrl-label,
   .portal-arrow {
     display: none;
@@ -3321,19 +3315,6 @@ html.dark .pin-waline-slot .wl-panel {
 
   .memo-front {
     padding: 15px 12px 11px;
-  }
-
-  .memo-body {
-    font-size: 11px;
-    line-height: 1.62;
-    -webkit-line-clamp: 3;
-    min-height: 54px;
-  }
-
-  .memo-footer {
-    margin-top: 7px;
-    padding-top: 5px;
-    font-size: 9px;
   }
 
   .art-postcard {
@@ -4178,20 +4159,6 @@ html.dark .pin-waline-slot .wl-panel {
 
   .memo-count-pill {
     display: none;
-  }
-
-  .memo-body {
-    font-size: 9.5px !important;
-    line-height: 1.5 !important;
-    min-height: 44px !important;
-    -webkit-line-clamp: 3 !important;
-  }
-
-  .memo-footer {
-    font-size: 8px !important;
-    margin-top: 5px !important;
-    padding-top: 4px !important;
-    justify-content: flex-end !important;
   }
 
   .memo-footer span:first-child {

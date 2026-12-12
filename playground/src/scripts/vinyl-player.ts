@@ -7,36 +7,11 @@
  * - Mechanical Hi-Fi switches: 33⅓ / 45 RPM speed + cozy analog vinyl crackle ambience.
  * - Immersive Apple-Music-style multi-line clickable synced lyrics + throttled lazy cover queue.
  */
+import { lazyStylesheet } from "./lazy-stylesheet";
 import vinylHifiCssUrl from "../styles/vinyl-hifi.css?url";
 import type { StudioSound } from "./studio-sound";
 
-let vinylCssPromise: Promise<void> | null = null;
-
-export function ensureVinylCss(): Promise<void> {
-  if (typeof document === "undefined") return Promise.resolve();
-  const existing = document.getElementById("studio-vinyl-css") as HTMLLinkElement | null;
-  if (existing?.dataset.loaded === "1" || existing?.sheet) return Promise.resolve();
-  if (!vinylCssPromise) {
-    vinylCssPromise = new Promise<void>((resolve) => {
-      const link = existing ?? document.createElement("link");
-      link.id = "studio-vinyl-css";
-      link.rel = "stylesheet";
-      link.href = vinylHifiCssUrl;
-      let done = false;
-      const finish = () => {
-        if (done) return;
-        done = true;
-        link.dataset.loaded = "1";
-        resolve();
-      };
-      link.addEventListener("load", finish, { once: true });
-      link.addEventListener("error", finish, { once: true });
-      window.setTimeout(finish, 1500);
-      if (!existing) document.head.appendChild(link);
-    });
-  }
-  return vinylCssPromise;
-}
+export const ensureVinylCss = lazyStylesheet("studio-vinyl-css", vinylHifiCssUrl);
 
 export interface VinylTrack {
   name: string;
@@ -225,7 +200,6 @@ export class VinylPlayerEngine {
   constructor(modal: HTMLElement, sound: StudioSound) {
     this.modal = modal;
     this.sound = sound;
-    void ensureVinylCss();
     this.audio = new Audio();
     this.audio.preload = "none";
 
