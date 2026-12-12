@@ -189,6 +189,7 @@ export class ClotheslineEngine {
     this.dragRopeIdx = -1;
     this.dragNodeIdx = -1;
     this.dragPointerId = -1;
+    this.activeHanger?.el.classList.remove("is-pressed");
     this.activeHanger = null;
     this.draggedDist = 0;
   }
@@ -940,6 +941,7 @@ export class ClotheslineEngine {
         this.dragStartY = e.clientY;
         this.draggedDist = 0;
         this.activeHanger = item;
+        if (e.pointerType === "touch") item.el.classList.add("is-pressed");
       });
 
       btn.addEventListener("click", (e) => {
