@@ -19,7 +19,7 @@ export interface PostMeta {
   category: string;
   tags: string[];
   charCount: number;
-  html: string;
+  content: DocumentFragment;
 }
 
 export interface MurmurBrief {
@@ -149,7 +149,6 @@ export class BookEngine {
     this.loadSourceData();
     this.bindControls();
     document.fonts.addEventListener("loadingdone", () => {
-      this.paginationKey = "";
       this.scheduleIdleRebuild();
     });
   }
@@ -180,9 +179,7 @@ export class BookEngine {
   private loadSourceData(): void {
     const templates = Array.from(document.querySelectorAll<HTMLTemplateElement>("template.book-source-post"));
     this.posts = templates.map((tpl) => {
-      const sandboxTpl = document.createElement("template");
-      sandboxTpl.content.appendChild(tpl.content.cloneNode(true));
-      const container = sandboxTpl.content;
+      const container = tpl.content.cloneNode(true) as DocumentFragment;
 
       // Upgrade Markdown image paragraphs into adaptive printed editorial <figure> frames
       container.querySelectorAll("p").forEach((p) => {
@@ -252,7 +249,7 @@ export class BookEngine {
         category: tpl.dataset.category || "随笔",
         tags: (tpl.dataset.tags || "").split(",").map((s) => s.trim()).filter(Boolean),
         charCount,
-        html: sandboxTpl.innerHTML,
+        content: container,
       };
     });
 
@@ -301,8 +298,13 @@ export class BookEngine {
     this.shell.style.setProperty("--book-font-size", `${this.fontSize}px`);
 
     // Measure exact untransformed layout box (immune to modal open FLIP scale animation)
+    // Read the actual CSS box while closed too. Fractional viewport units and
+    // mobile browser chrome make estimated dimensions miss the open-page cache.
+    const closed = !this.modal.classList.contains("is-open");
+    if (closed) this.modal.classList.add("is-measuring");
     const rawW = this.shell.offsetWidth;
     const rawH = this.shell.offsetHeight;
+    if (closed) this.modal.classList.remove("is-measuring");
     const bookW = rawW > 80 ? rawW : (this.isMobile ? window.innerWidth - 28 : Math.min(window.innerWidth * (window.innerWidth <= 960 ? 0.84 : 0.86), 1080));
     const bookH = rawH > 80 ? rawH : (this.isMobile ? Math.min(window.innerHeight * 0.8, 640) : Math.min(window.innerHeight * 0.74, 690));
 
@@ -313,15 +315,18 @@ export class BookEngine {
     const pageH = Math.max(220, bookH - padY - headerFootReserve);
     const imgMaxH = Math.max(144, Math.round(pageH * 0.46));
     // Opening the cover animates a transform. It doesn't change the page box.
-    const key = [window.innerWidth, window.innerHeight, pageW, pageH, this.fontSize, this.imageMetaCache.size].join("/");
-    if (key === this.paginationKey && document.fonts.status === "loaded") {
-      this.renderCurrentSpread();
+    // Some CJK font subsets may finish while others are still downloading.
+    // Reuse pagination until a face actually becomes available for layout.
+    let loadedFonts = 0;
+    document.fonts.forEach((font) => { if (font.status === "loaded") loadedFonts++; });
+    const key = [window.innerWidth, window.innerHeight, pageW, pageH, this.fontSize, this.imageMetaCache.size, loadedFonts].join("/");
+    if (key === this.paginationKey) {
+      if (!closed) this.renderCurrentSpread();
       return;
     }
     this.shell.style.setProperty("--book-img-max-h", `${imgMaxH}px`);
     this.measureBox.style.setProperty("--book-img-max-h", `${imgMaxH}px`);
     this.preloadUnknownImages();
-    this.applyCachedImageMeta();
 
     this.pages = [];
     this.chapterStartPage = [];
@@ -412,7 +417,7 @@ export class BookEngine {
 
     // Fill TOC now that we have exact folio numbers for every chapter!
     this.pages[tocPageIndex].html = this.renderTocHtml();
-    this.paginationKey = document.fonts.status === "loaded" ? key : "";
+    this.paginationKey = key;
 
     if (preserveRatio) {
       this.spreadIndex = Math.min(this.totalSpreads() - 1, Math.round(ratio * (this.totalSpreads() - 1)));
@@ -420,7 +425,7 @@ export class BookEngine {
       this.spreadIndex = Math.min(this.spreadIndex, this.totalSpreads() - 1);
     }
 
-    this.renderCurrentSpread();
+    if (!closed) this.renderCurrentSpread();
   }
 
   /** Stamp deterministic pixel dimensions on cloned media inside #book-measure-sandbox so scrollHeight is exact before decode */
@@ -493,9 +498,7 @@ export class BookEngine {
     this.measureBox.innerHTML = "";
     this.measureBox.appendChild(sandbox);
 
-    const tpl = document.createElement("template");
-    tpl.innerHTML = post.html;
-    const src = tpl.content;
+    const src = post.content.cloneNode(true) as DocumentFragment;
 
     const queue: Node[] = [];
     // Insert Chapter Opener header block first
@@ -524,27 +527,20 @@ export class BookEngine {
     const chunks: string[] = [];
     const safeH = pageH - 12;
 
-    // Single-pass height pre-measurement to avoid per-paragraph forced scrollHeight layouts
-    const estHeights: number[] = new Array(queue.length).fill(28);
-    if (queue.length > 0) {
-      const mFrag = document.createDocumentFragment();
-      for (let k = 0; k < queue.length; k++) {
-        const probe = queue[k].cloneNode(true);
-        if (probe instanceof HTMLElement && probe.querySelector("img")) {
-          this.stampMeasureImageSizes(probe, pageW, imgMaxH);
-        }
-        mFrag.appendChild(probe);
+    // Lay out every block in a single pass. Keep these same nodes for the page
+    // assembly so the browser can reuse their text layout and image resources.
+    const blocks = document.createDocumentFragment();
+    const mediaBlocks = new Set<Node>();
+    for (const node of queue) {
+      if (node instanceof HTMLElement && node.querySelector("img")) {
+        this.stampMeasureImageSizes(node, pageW, imgMaxH);
+        mediaBlocks.add(node);
       }
-      sandbox.appendChild(mFrag);
-      let elIdx = 0;
-      for (let k = 0; k < queue.length; k++) {
-        if (queue[k] instanceof HTMLElement) {
-          const el = sandbox.children[elIdx++] as HTMLElement | undefined;
-          estHeights[k] = el ? el.offsetHeight : 28;
-        }
-      }
-      sandbox.innerHTML = "";
+      blocks.appendChild(node);
     }
+    sandbox.appendChild(blocks);
+    const estHeights = queue.map((node) => node instanceof HTMLElement ? node.offsetHeight : 28);
+    sandbox.replaceChildren();
 
     let runningH = 0;
     const flushPage = () => {
@@ -554,19 +550,18 @@ export class BookEngine {
         img.style.removeProperty("height");
         delete img.dataset.measureSized;
       });
-      if (sandbox.innerHTML.trim()) {
-        chunks.push(sandbox.innerHTML);
+      const html = sandbox.innerHTML;
+      if (html.trim()) {
+        chunks.push(html);
       }
       sandbox.innerHTML = "";
     };
 
     let i = 0;
     while (i < queue.length) {
-      const node = queue[i].cloneNode(true);
+      // Photo fitting can modify the image on an unsuccessful attempt.
+      const node = mediaBlocks.has(queue[i]) ? queue[i].cloneNode(true) : queue[i];
       const isFigure = node instanceof HTMLElement && node.classList.contains("book-figure");
-      if (node instanceof HTMLElement && node.querySelector("img")) {
-        this.stampMeasureImageSizes(node, pageW, imgMaxH);
-      }
       sandbox.appendChild(node);
 
       runningH += (estHeights[i] || 28) + 14;
@@ -1185,26 +1180,19 @@ export class BookEngine {
   private preloadUnknownImages(): void {
     let pending = 0;
     let updatedAny = false;
-    const tmp = document.createElement("template");
 
     for (const post of this.posts) {
-      if (!post.html.includes("<img")) continue;
-      tmp.innerHTML = post.html;
-      let postDirty = false;
-      const imgs = Array.from(tmp.content.querySelectorAll<HTMLImageElement>("img"));
-
-      imgs.forEach((img) => {
+      post.content.querySelectorAll<HTMLImageElement>("img").forEach((img) => {
         const src = img.getAttribute("src") || "";
         if (!src) return;
         const fig = img.closest<HTMLElement>(".book-figure");
         const isGrid = Boolean(fig?.classList.contains("book-figure-grid"));
         const cached = this.imageMetaCache.get(src);
-        if (cached && !img.getAttribute("width")) {
+        if (cached) {
           this.applyImageAdaptiveSizing(fig, img, cached, isGrid);
-          postDirty = true;
           return;
         }
-        if (cached || this.preloadedImageSrcs.has(src)) return;
+        if (this.preloadedImageSrcs.has(src)) return;
 
         this.preloadedImageSrcs.add(src);
         pending++;
@@ -1223,7 +1211,6 @@ export class BookEngine {
           }
           pending--;
           if (pending === 0 && updatedAny) {
-            this.applyCachedImageMeta();
             if (this.modal.classList.contains("is-open")) {
               this.rebuild(true);
             } else {
@@ -1237,40 +1224,6 @@ export class BookEngine {
         };
         probe.src = src;
       });
-
-      if (postDirty) post.html = tmp.innerHTML;
-    }
-  }
-
-  private applyCachedImageMeta(): void {
-    const tmp = document.createElement("template");
-    for (const post of this.posts) {
-      if (!post.html.includes("<img")) continue;
-      tmp.innerHTML = post.html;
-      let dirty = false;
-      tmp.content.querySelectorAll<HTMLImageElement>("img").forEach((img) => {
-        const src = img.getAttribute("src") || "";
-        const meta = this.imageMetaCache.get(src);
-        if (!meta) return;
-        const fig = img.closest<HTMLElement>(".book-figure");
-        const isGrid = Boolean(fig?.classList.contains("book-figure-grid"));
-        const prevW = img.getAttribute("width");
-        const prevH = img.getAttribute("height");
-        const prevClass = fig?.className || "";
-        const prevMaxW = img.style.maxWidth;
-        const prevAspect = img.style.aspectRatio;
-        this.applyImageAdaptiveSizing(fig, img, meta, isGrid);
-        if (
-          img.getAttribute("width") !== prevW ||
-          img.getAttribute("height") !== prevH ||
-          (fig?.className || "") !== prevClass ||
-          img.style.maxWidth !== prevMaxW ||
-          img.style.aspectRatio !== prevAspect
-        ) {
-          dirty = true;
-        }
-      });
-      if (dirty) post.html = tmp.innerHTML;
     }
   }
 

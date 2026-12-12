@@ -174,13 +174,17 @@ function initStudio(): void {
     if (!bookPromise) {
       // Pagination reads computed page dimensions, including when it runs during idle.
       bookPromise = Promise.all([loadModalsCss(), import("./book-engine")]).then(
-        ([styled, { BookEngine }]) => {
+        async ([styled, { BookEngine }]) => {
           if (!styled) {
             bookPromise = null;
             return null;
           }
-          bookInst = new BookEngine(bookModal, sound);
-          return bookInst;
+          const engine = new BookEngine(bookModal, sound);
+          engine.rebuild(false);
+          // The opening animation and its audio get their own browser task.
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+          bookInst = engine;
+          return engine;
         },
         () => {
           bookPromise = null;
@@ -1401,9 +1405,7 @@ function initStudio(): void {
   if (!lowPower && !netConn?.saveData) {
     window.setTimeout(() => {
       const prebuild = () => {
-        void ensureBook().then((b) => {
-          if (!activeModal) b?.rebuild(false);
-        });
+        if (!activeModal) void ensureBook();
       };
       if ("requestIdleCallback" in window) {
         window.requestIdleCallback(prebuild, { timeout: 2000 });

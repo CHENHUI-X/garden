@@ -1001,8 +1001,13 @@ html.dark .social-chip {
   contain: layout style;
 }
 
-.book-modal.is-open {
+.book-modal.is-open,
+.book-modal.is-measuring {
   display: flex;
+}
+
+.book-modal.is-measuring {
+  visibility: hidden;
 }
 
 .book-topbar {
