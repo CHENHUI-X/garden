@@ -614,8 +614,8 @@ function initStudio(): void {
         },
       ],
       {
-        duration: 460,
-        easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+        duration: 540,
+        easing: "cubic-bezier(0.25, 0.68, 0.22, 1)",
         fill: "both",
       }
     );
@@ -704,8 +704,8 @@ function initStudio(): void {
         },
       ],
       {
-        duration: 340,
-        easing: "cubic-bezier(0.4, 0, 0.2, 1)",
+        duration: 390,
+        easing: "cubic-bezier(0.36, 0.06, 0.24, 1)",
         fill: "both",
       }
     );
