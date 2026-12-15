@@ -549,6 +549,7 @@ function initStudio(): void {
     }
 
     if (key === "book") {
+      sound.prepareBook();
       bookInst?.rebuild(false);
       if (slug) bookInst?.openChapterBySlug(slug);
     } else if (key === "about") {
@@ -1315,30 +1316,6 @@ function initStudio(): void {
     setTimeout(prefetchModals, 1400);
   }
 
-  // 首次点击前预热音频上下文：new AudioContext() 在部分设备上要 ~100ms，
-  // 放在 click 处理器里会拖慢首次开窗。悬停意图 / 滚动时提前建好。
-  let audioWarmed = false;
-  const warmAudio = () => {
-    if (audioWarmed) return;
-    audioWarmed = true;
-    sound.warm();
-  };
-  const onAudioIntent = (e: Event) => {
-    if ((e.target as Element | null)?.closest("button, a, .hanger, [data-open-modal]")) {
-      document.removeEventListener("pointerover", onAudioIntent);
-      warmAudio();
-    }
-  };
-  document.addEventListener("pointerover", onAudioIntent, { passive: true });
-  window.addEventListener("scroll", warmAudio, { once: true, passive: true });
-  if (window.matchMedia("(hover: none)").matches) {
-    // 触屏没有 hover 意图；等首屏动画结束后再预热，避免和入场动画抢主线程
-    window.setTimeout(() => {
-      if ("requestIdleCallback" in window) window.requestIdleCallback(warmAudio, { timeout: 1800 });
-      else warmAudio();
-    }, 2200);
-  }
-
   // 留声机引擎与样式：悬停/点按入口或空闲时预取；低功耗、省流与慢速网络
   // 交给首次点击时的动态 import，避免首屏白付 27.6KB JS + 20.2KB CSS。
   const netConn = (navigator as Navigator & {
@@ -1376,6 +1353,7 @@ function initStudio(): void {
     ) {
       document.removeEventListener("pointerover", onBookIntent);
       document.removeEventListener("pointerdown", onBookIntent);
+      sound.prepareBook();
       prefetchBook();
     }
   };
