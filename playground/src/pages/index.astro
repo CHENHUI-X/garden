@@ -249,7 +249,20 @@ const searchIndex = {
     </script>
   </head>
   <body>
-    <!-- Ambient Lighting, Sunbeams, Botanical Silhouettes & Optional Wallpaper Layer -->
+    <script is:inline>
+      if (location.hash === "#from-portal") {
+        history.replaceState(history.state, "", location.pathname + location.search);
+        if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          const dawn = document.createElement("div");
+          dawn.style.cssText = "position:fixed;inset:0;z-index:2147483647;pointer-events:none;background:radial-gradient(ellipse at 50% 50%, #fffdf0, #fff0cd 48%, #ffc9bc)";
+          document.body.append(dawn);
+          dawn.animate([
+            { opacity: 1, transform: "scale(1) translateY(0)" },
+            { opacity: 0, transform: "scale(1.16) translateY(-6%)" },
+          ], { duration: 510, easing: "cubic-bezier(.38,0,.2,1)" }).onfinish = () => dawn.remove();
+        }
+      }
+    </script>
     <div class="studio-ambient" aria-hidden="true">
       <div class="blossoms"><i></i><i></i><i></i><i></i><i></i></div>
       <div class="anime-layer" id="studio-anime-bg">
