@@ -5,6 +5,7 @@
  * - Pure GPU-composited FLIP transform modal open/close & lazy code-split Book/Vinyl engines.
  * - Pointer target & rect caching (avoids redundant closest()/getBoundingClientRect() walks).
  */
+import { loadWaline } from "./waline";
 import { StudioSound } from "./studio-sound";
 import { ClotheslineEngine } from "./clothesline-physics";
 import type { BookEngine } from "./book-engine";
@@ -50,15 +51,6 @@ function setGazePaused(root: HTMLElement, paused: boolean): void {
 
 const loadModalsCss = lazyStylesheet("studio-modals-css", modalsCssUrl);
 let modalsCssReady = false;
-
-function ensureWalineCss(): void {
-  if (document.getElementById("studio-waline-css")) return;
-  const link = document.createElement("link");
-  link.id = "studio-waline-css";
-  link.rel = "stylesheet";
-  link.href = "https://cdn.jsdelivr.net/npm/@waline/client@3/dist/waline.css";
-  document.head.appendChild(link);
-}
 
 function initStudio(): void {
   const stage = document.getElementById("clothesline-stage");
@@ -962,8 +954,6 @@ function initStudio(): void {
   // ==========================================================================
   const murmurModal = document.getElementById("modal-murmur");
   const walineUrl = bookModal.dataset.walineServer || "";
-  let walineModPromise: Promise<{ init: (opts: Record<string, unknown>) => void }> | null = null;
-
   murmurModal?.querySelectorAll<HTMLButtonElement>("[data-murmur-cmt]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const date = btn.dataset.murmurCmt || "";
@@ -974,14 +964,11 @@ function initStudio(): void {
       btn.setAttribute("aria-expanded", String(opening));
       sound.clipClick();
 
-      if (opening && !slot.dataset.loaded && walineUrl) {
-        ensureWalineCss();
+      if (opening && !slot.dataset.loaded && !slot.dataset.loading && walineUrl) {
+        slot.dataset.loading = "true";
         slot.innerHTML = `<p style="font-size:12px;color:var(--muted)">评论加载中...</p>`;
         try {
-          if (!walineModPromise) {
-            walineModPromise = import(/* @vite-ignore */ "https://cdn.jsdelivr.net/npm/@waline/client@3/dist/waline.js");
-          }
-          const mod = await walineModPromise;
+          const mod = await loadWaline();
           slot.innerHTML = "";
           mod.init({
             el: `#murmur-wl-${date}`,
@@ -1001,7 +988,9 @@ function initStudio(): void {
           });
           slot.dataset.loaded = "true";
         } catch {
-          slot.innerHTML = `<p style="font-size:12px;color:var(--accent)">评论服务连接超时，请稍后再试。</p>`;
+          slot.innerHTML = `<p style="font-size:12px;color:var(--accent)">评论加载失败，请稍后再试。</p>`;
+        } finally {
+          delete slot.dataset.loading;
         }
       }
     });
@@ -1333,7 +1322,7 @@ function initStudio(): void {
   if ("requestIdleCallback" in window) {
     window.requestIdleCallback(prefetchModals, { timeout: 2200 });
   } else {
-    window.setTimeout(prefetchModals, 1400);
+    setTimeout(prefetchModals, 1400);
   }
 
   // 首次点击前预热音频上下文：new AudioContext() 在部分设备上要 ~100ms，

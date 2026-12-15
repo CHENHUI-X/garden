@@ -7,6 +7,7 @@
  * - Real 3D rotateY turning leaf + dynamic crease lighting + SVG ink-blot frontispiece
  *   reveal + live Waline comments on the back spread.
  */
+import { loadWaline } from "./waline";
 import type { StudioSound } from "./studio-sound";
 import { setRollingText } from "./rolling-digits";
 import { lowPower } from "./quality";
@@ -81,7 +82,6 @@ export class BookEngine {
   private reducedMotion = false;
   private inkRevealed = false;
   private walineMountedFor = "";
-  private walineModPromise: Promise<{ init: (opts: Record<string, unknown>) => void }> | null = null;
   private imageMetaCache = new Map<string, { w: number; h: number; ratio: number }>();
   private preloadedImageSrcs = new Set<string>();
   private closeLightbox: (() => void) | null = null;
@@ -1288,13 +1288,6 @@ export class BookEngine {
   }
 
   private async mountWalineInBook(slug: string): Promise<void> {
-    if (!document.getElementById("studio-waline-css")) {
-      const link = document.createElement("link");
-      link.id = "studio-waline-css";
-      link.rel = "stylesheet";
-      link.href = "https://cdn.jsdelivr.net/npm/@waline/client@3/dist/waline.css";
-      document.head.appendChild(link);
-    }
     const mount = this.modal.querySelector<HTMLElement>("#book-waline-mount");
     if (!mount || !this.walineServerUrl) {
       if (mount) mount.innerHTML = `<div class="waline-loading-note">评论区暂未开启。</div>`;
@@ -1305,13 +1298,7 @@ export class BookEngine {
     mount.dataset.loading = "true";
     mount.innerHTML = `<div class="waline-loading-note">评论加载中…</div>`;
     try {
-      if (!this.walineModPromise) {
-        this.walineModPromise = Promise.race([
-          import(/* @vite-ignore */ "https://cdn.jsdelivr.net/npm/@waline/client@3/dist/waline.js"),
-          new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 10000)),
-        ]);
-      }
-      const mod = await this.walineModPromise;
+      const mod = await loadWaline();
       if (!mount.isConnected) return;
       mount.innerHTML = "";
       mod.init({
@@ -1342,11 +1329,10 @@ export class BookEngine {
       delete mount.dataset.loading;
       this.walineMountedFor = slug;
     } catch {
-      this.walineModPromise = null;
       delete mount.dataset.loading;
       mount.innerHTML = `
         <div class="waline-loading-note">
-          <p style="margin:0 0 10px;color:var(--accent)">评论加载超时，请稍后再试。</p>
+          <p style="margin:0 0 10px;color:var(--accent)">评论加载失败，请稍后再试。</p>
           <button type="button" class="end-btn accent" data-load-book-waline data-slug="${escapeHtml(slug)}">重试</button>
         </div>
       `;
@@ -2009,13 +1995,13 @@ export class BookEngine {
         }
       }
 
-      if (this.dragCurl && this.dragDir !== 0) {
+      if (this.dragCurl) {
         const span = Math.max(220, this.dragCurl.pageW * 1.48);
         this.dragProgress = Math.max(0.02, Math.min(0.96, Math.abs(dx) / span));
         this.dragBiasY = Math.max(-28, Math.min(48, -dy * 0.36));
         const curlS = this.dragCurl.reversePlay ? 1 - this.dragProgress : this.dragProgress;
         this.updateCurlRig(this.dragCurl, curlS, this.dragBiasY);
-      } else if (this.dragLeaf && this.dragDir !== 0) {
+      } else if (this.dragLeaf) {
         const span = Math.max(180, this.shell.clientWidth * 0.45);
         this.dragProgress = Math.max(0.02, Math.min(0.95, Math.abs(dx) / span));
         const frontShade = this.dragLeaf.querySelector<HTMLElement>(".flip-face-front .flip-shade");
