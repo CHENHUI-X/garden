@@ -571,14 +571,39 @@ export class BookEngine {
     while (i < queue.length) {
       yield;
       let node = queue[i];
-      // Photo fitting may change dimensions on a failed attempt.
-      if (node instanceof HTMLElement && node.querySelector("img")) {
-        const copy = node.cloneNode(true) as HTMLElement;
-        this.stampMeasureImageSizes(copy, pageW, imgMaxH);
-        node = copy;
+      // Read consecutive text blocks in a single layout. Once a paragraph
+      // crosses the page edge, leave only that paragraph for the overflow
+      // logic below. Media still uses its exact fit and caption measurements.
+      const run: HTMLParagraphElement[] = [];
+      for (let j = i; j < queue.length && run.length < 5; j++) {
+        const block = queue[j];
+        if (!(block instanceof HTMLParagraphElement) || block.childElementCount) break;
+        run.push(block);
       }
-      sandbox.appendChild(node);
-      const measuredH = sandbox.scrollHeight;
+      let measuredH: number;
+      if (run.length > 1) {
+        sandbox.append(...run);
+        const top = sandbox.getBoundingClientRect().top;
+        let overflow = 0;
+        do {
+          measuredH = Math.round(run[overflow].getBoundingClientRect().bottom - top);
+          if (measuredH > safeH) break;
+          overflow++;
+        } while (overflow < run.length);
+        i += overflow;
+        if (overflow === run.length) continue;
+        for (let j = overflow + 1; j < run.length; j++) run[j].remove();
+        node = queue[i];
+      } else {
+        // Photo fitting may change dimensions on a failed attempt.
+        if (node instanceof HTMLElement && node.querySelector("img")) {
+          const copy = node.cloneNode(true) as HTMLElement;
+          this.stampMeasureImageSizes(copy, pageW, imgMaxH);
+          node = copy;
+        }
+        sandbox.appendChild(node);
+        measuredH = sandbox.scrollHeight;
+      }
       if (measuredH <= safeH) {
         i++;
         continue;
