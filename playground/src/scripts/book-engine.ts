@@ -122,7 +122,6 @@ export class BookEngine {
     reversePlay: boolean;
     pageW: number;
     pageH: number;
-    diagLen: number;
   } | null = null;
   private justDraggedUntil = 0;
   private wheelLock = 0;
@@ -1042,7 +1041,7 @@ export class BookEngine {
     return prepared;
   }
 
-  private renderCurrentSpread(landedCover = false, landedPage?: Element | null): void {
+  private renderCurrentSpread(landedCover = false, landedCurl?: NonNullable<BookEngine["dragCurl"]>): void {
     this.clearPreparedCover();
     if (!this.isTurning && !this.dragCurl && !this.dragLeaf) {
       this.shell.querySelectorAll(".curl-stage, .flip-leaf").forEach((el) => el.remove());
@@ -1061,10 +1060,16 @@ export class BookEngine {
       this.leftSlot.querySelector(".corner-peel-left")?.classList.add("enabled");
       if (this.isMobile) this.rightSlot.insertAdjacentHTML("beforeend", leftPeel);
       this.rightSlot.querySelector(".corner-peel-right")?.classList.add("enabled");
-    } else if (landedPage) {
-      // The mobile underlay (forward) or curl front (backward) is the destination.
-      if (landedPage.parentElement !== this.rightSlot) this.rightSlot.replaceChildren(landedPage);
-      this.rightSlot.insertAdjacentHTML("beforeend", (canPrev ? leftPeel : "") + rightPeel);
+    } else if (landedCurl) {
+      // The underlay is already in place. Only transfer the lifted sheet.
+      if (this.isMobile) {
+        if (landedCurl.reversePlay) this.rightSlot.replaceChildren(landedCurl.frontClip.firstElementChild!);
+      } else {
+        const slot = landedCurl.mirror ? this.rightSlot : this.leftSlot;
+        slot.replaceChildren(landedCurl.backSheet.firstElementChild!);
+        this.leftSlot.insertAdjacentHTML("beforeend", leftPeel);
+      }
+      this.rightSlot.insertAdjacentHTML("beforeend", (this.isMobile && canPrev ? leftPeel : "") + rightPeel);
     } else {
       this.leftSlot.innerHTML = (left?.html || "") + leftPeel;
       this.rightSlot.innerHTML = (right?.html || "") + (this.isMobile && canPrev ? leftPeel : "") + rightPeel;
@@ -1542,6 +1547,8 @@ export class BookEngine {
     const pageH = this.shell.clientHeight;
     const diagLen = Math.ceil(Math.hypot(pageW, pageH) + 80);
 
+    const outgoing = this.isMobile ? null : (mirror ? this.leftSlot : this.rightSlot).firstElementChild;
+    const reuseFront = outgoing?.matches(".page-sheet:not(.page-comments)");
     const root = document.createElement("div");
     root.className = mirror ? "curl-stage is-mirror" : "curl-stage";
     root.innerHTML = `
@@ -1549,7 +1556,7 @@ export class BookEngine {
         <div class="curl-under-shadow-band" style="height:${diagLen}px"></div>
       </div>
       <div class="curl-half curl-front-clip">
-        ${frontHtml}
+        ${reuseFront ? "" : frontHtml}
         <div class="curl-front-sheen" style="height:${diagLen}px"></div>
       </div>
       <div class="curl-half curl-back-wrap">
@@ -1564,6 +1571,7 @@ export class BookEngine {
       </div>
     `;
     const frontClip = root.querySelector<HTMLElement>(".curl-front-clip")!;
+    if (outgoing && reuseFront) frontClip.prepend(outgoing);
     let fold = null;
     if (this.isMobile) {
       // Both faces lie on the same side of the fold in screen space. Rotate
@@ -1603,7 +1611,6 @@ export class BookEngine {
       reversePlay,
       pageW,
       pageH,
-      diagLen,
     };
   }
 
@@ -1669,41 +1676,31 @@ export class BookEngine {
     const xBot = Math.max(0, Math.min(W, (D - H * vy) / vx));
     const xTopRaw = D / vx;
     const hitsRightEdge = xTopRaw > W;
-    const xTop = Math.max(0, Math.min(W, xTopRaw));
     const yRight = hitsRightEdge && vy > 0.001
       ? Math.max(0, Math.min(H, (D - W * vx) / vy))
       : 0;
 
-    let backTransform: string;
+    const sign = rig.mirror ? -1 : 1;
+    const offset = W - xBot;
+    const angle = sign * theta;
     if (rig.fold) {
-      const offset = W - xBot;
       rig.fold.mask.style.transform = `translate3d(${-offset}px,0,0) rotate(${theta}rad)`;
       rig.fold.paper.style.transform = `rotate(${-theta}rad) translate3d(${offset}px,0,0)`;
-      backTransform = `translate3d(${px}px,${-lift}px,0) rotate(${2 * theta}rad)`;
-    } else if (!rig.mirror) {
-      rig.frontClip.style.clipPath = hitsRightEdge
-        ? `polygon(0px 0px, ${W.toFixed(1)}px 0px, ${W.toFixed(1)}px ${yRight.toFixed(1)}px, ${xBot.toFixed(1)}px ${H.toFixed(1)}px, 0px ${H.toFixed(1)}px)`
-        : `polygon(0px 0px, ${xTop.toFixed(1)}px 0px, ${xBot.toFixed(1)}px ${H.toFixed(1)}px, 0px ${H.toFixed(1)}px)`;
-
-      rig.backSheet.style.clipPath = hitsRightEdge
-        ? `polygon(0px ${H.toFixed(1)}px, ${(W - xBot).toFixed(1)}px ${H.toFixed(1)}px, 0px ${yRight.toFixed(1)}px)`
-        : `polygon(0px ${H.toFixed(1)}px, ${(W - xBot).toFixed(1)}px ${H.toFixed(1)}px, ${(W - xTop).toFixed(1)}px 0px, 0px 0px)`;
-
-      backTransform = `translate3d(${px.toFixed(2)}px, ${(py - H).toFixed(2)}px, 0) rotate(${(2 * theta).toFixed(5)}rad)`;
     } else {
-      const mxBot = W - xBot;
-      const mxTop = W - xTop;
-      rig.frontClip.style.clipPath = hitsRightEdge
-        ? `polygon(${W.toFixed(1)}px 0px, 0px 0px, 0px ${yRight.toFixed(1)}px, ${mxBot.toFixed(1)}px ${H.toFixed(1)}px, ${W.toFixed(1)}px ${H.toFixed(1)}px)`
-        : `polygon(${W.toFixed(1)}px 0px, ${mxTop.toFixed(1)}px 0px, ${mxBot.toFixed(1)}px ${H.toFixed(1)}px, ${W.toFixed(1)}px ${H.toFixed(1)}px)`;
-
-      rig.backSheet.style.clipPath = hitsRightEdge
-        ? `polygon(${W.toFixed(1)}px ${H.toFixed(1)}px, ${xBot.toFixed(1)}px ${H.toFixed(1)}px, ${W.toFixed(1)}px ${yRight.toFixed(1)}px)`
-        : `polygon(${W.toFixed(1)}px ${H.toFixed(1)}px, ${xBot.toFixed(1)}px ${H.toFixed(1)}px, ${xTop.toFixed(1)}px 0px, ${W.toFixed(1)}px 0px)`;
-
-      backTransform = `translate3d(${(-px).toFixed(2)}px, ${(py - H).toFixed(2)}px, 0) rotate(${(-2 * theta).toFixed(5)}rad)`;
+      // The same crease bounds both faces. Reflect its two endpoints for
+      // the reverse, keeping the ink in page coordinates for crisp type.
+      const inner = rig.mirror ? W : 0;
+      const outer = W - inner;
+      const bottom = inner + sign * xBot;
+      const top = inner + sign * Math.min(W, xTopRaw);
+      const edge = hitsRightEdge ? `${outer}px 0,` : "";
+      const y = yRight.toFixed(1);
+      rig.frontClip.style.clipPath = `polygon(${inner}px 0,${edge}${top.toFixed(1)}px ${y}px,${bottom.toFixed(1)}px ${H}px,${inner}px ${H}px)`;
+      const corner = hitsRightEdge ? "" : `,${inner}px 0`;
+      rig.backSheet.style.clipPath = `polygon(${inner}px ${H}px,${(W - bottom).toFixed(1)}px ${H}px,${(W - top).toFixed(1)}px ${y}px${corner})`;
     }
 
+    const backTransform = `translate3d(${sign * px}px,${-lift}px,0) rotate(${2 * angle}rad)`;
     rig.backSheet.style.transform = backTransform;
     rig.backSheet.style.opacity = "1";
 
@@ -1823,10 +1820,7 @@ export class BookEngine {
           if (this.ribbon) this.ribbon.style.transform = "";
           this.spreadIndex = toSpread;
           this.isTurning = false;
-          const landedPage = this.isMobile && fromSpread !== 0
-            ? (rig!.reversePlay ? rig!.frontClip : this.rightSlot).firstElementChild
-            : null;
-          this.renderCurrentSpread(fromSpread === 0 && toSpread === 1, landedPage);
+          this.renderCurrentSpread(fromSpread === 0 && toSpread === 1, fromSpread === 0 ? undefined : rig!);
         }
       };
 
