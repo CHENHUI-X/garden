@@ -106,7 +106,7 @@ export class BookEngine {
   private dragStartY = 0;
   private dragProgress = 0;
   private dragBiasY = 0;
-  private dragLeaf: HTMLElement | null = null;
+  private dragLeaf: ReturnType<BookEngine["prepareLeafDrag"]> | null = null;
   private dragCurl: {
     root: HTMLElement;
     fold: { mask: HTMLElement; paper: HTMLElement } | null;
@@ -1017,7 +1017,7 @@ export class BookEngine {
     return prepared;
   }
 
-  private renderCurrentSpread(landedCover = false): void {
+  private renderCurrentSpread(landedCover = false, landedPage?: Element | null): void {
     this.clearPreparedCover();
     if (!this.isTurning && !this.dragCurl && !this.dragLeaf) {
       this.shell.querySelectorAll(".curl-stage, .flip-leaf").forEach((el) => el.remove());
@@ -1036,6 +1036,10 @@ export class BookEngine {
       this.leftSlot.querySelector(".corner-peel-left")?.classList.add("enabled");
       if (this.isMobile) this.rightSlot.insertAdjacentHTML("beforeend", leftPeel);
       this.rightSlot.querySelector(".corner-peel-right")?.classList.add("enabled");
+    } else if (landedPage) {
+      // The mobile underlay (forward) or curl front (backward) is the destination.
+      if (landedPage.parentElement !== this.rightSlot) this.rightSlot.replaceChildren(landedPage);
+      this.rightSlot.insertAdjacentHTML("beforeend", (canPrev ? leftPeel : "") + rightPeel);
     } else {
       this.leftSlot.innerHTML = (left?.html || "") + leftPeel;
       this.rightSlot.innerHTML = (right?.html || "") + (this.isMobile && canPrev ? leftPeel : "") + rightPeel;
@@ -1418,6 +1422,18 @@ export class BookEngine {
   }
 
   /** Apply spine-locked 3D turn pose, cylindrical paper light sweep, and expanding cast shadows */
+  private leafLighting(leaf: HTMLElement) {
+    const frontShade = leaf.querySelector<HTMLElement>(".flip-face-front .flip-shade");
+    const backShade = leaf.querySelector<HTMLElement>(".flip-face-back .flip-shade");
+    const frontSheen = leaf.querySelector<HTMLElement>(".flip-face-front .flip-curl-sheen");
+    const backSheen = leaf.querySelector<HTMLElement>(".flip-face-back .flip-curl-sheen");
+    return [frontShade, backShade, frontSheen, backSheen] as const;
+  }
+
+  private prepareLeafDrag(leaf: HTMLElement) {
+    return { leaf, lighting: this.leafLighting(leaf), span: Math.max(180, this.shell.clientWidth * 0.45) };
+  }
+
   private applyLeafPose(
     leaf: HTMLElement,
     frontShade: HTMLElement | null,
@@ -1782,7 +1798,10 @@ export class BookEngine {
           if (this.ribbon) this.ribbon.style.transform = "";
           this.spreadIndex = toSpread;
           this.isTurning = false;
-          this.renderCurrentSpread(fromSpread === 0 && toSpread === 1);
+          const landedPage = this.isMobile && fromSpread !== 0
+            ? (rig!.reversePlay ? rig!.frontClip : this.rightSlot).firstElementChild
+            : null;
+          this.renderCurrentSpread(fromSpread === 0 && toSpread === 1, landedPage);
         }
       };
 
@@ -1808,10 +1827,7 @@ export class BookEngine {
       }
     }
 
-    const frontShade = leaf.querySelector<HTMLElement>(".flip-face-front .flip-shade");
-    const backShade = leaf.querySelector<HTMLElement>(".flip-face-back .flip-shade");
-    const frontSheen = leaf.querySelector<HTMLElement>(".flip-face-front .flip-curl-sheen");
-    const backSheen = leaf.querySelector<HTMLElement>(".flip-face-back .flip-curl-sheen");
+    const lighting = this.leafLighting(leaf);
 
     const duration = Math.max(280, Math.round(820 * (1 - initialProgress)));
     const startTs = performance.now();
@@ -1827,7 +1843,7 @@ export class BookEngine {
         leaf!.querySelector(".flip-face-back")!.insertAdjacentHTML("afterbegin", pendingBack);
         pendingBack = "";
       }
-      this.applyLeafPose(leaf!, frontShade, backShade, frontSheen, backSheen, dir, p, true);
+      this.applyLeafPose(leaf!, ...lighting, dir, p, true);
 
       if (this.ribbon) {
         const liftSine = Math.sin(p * Math.PI);
@@ -2027,10 +2043,11 @@ export class BookEngine {
 
         if (this.spreadIndex === 0) {
           const { leaf, curl } = this.startCover();
-          this.dragLeaf = leaf;
+          this.dragLeaf = leaf && this.prepareLeafDrag(leaf);
           this.dragCurl = curl;
         } else if (isHardcover) {
-          this.dragLeaf = this.createFlipLeaf(nxt.right?.html || "", cur.left?.html || "", -180, true);
+          const leaf = this.createFlipLeaf(nxt.right?.html || "", cur.left?.html || "", -180, true);
+          this.dragLeaf = this.prepareLeafDrag(leaf);
           this.leftSlot.innerHTML = nxt.left?.html || "";
         } else if (this.isMobile) {
           if (this.dragDir === 1) {
@@ -2067,22 +2084,9 @@ export class BookEngine {
         const curlS = this.dragCurl.reversePlay ? 1 - this.dragProgress : this.dragProgress;
         this.updateCurlRig(this.dragCurl, curlS, this.dragBiasY);
       } else if (this.dragLeaf) {
-        const span = Math.max(180, this.shell.clientWidth * 0.45);
+        const { leaf, lighting, span } = this.dragLeaf;
         this.dragProgress = Math.max(0.02, Math.min(0.95, Math.abs(dx) / span));
-        const frontShade = this.dragLeaf.querySelector<HTMLElement>(".flip-face-front .flip-shade");
-        const backShade = this.dragLeaf.querySelector<HTMLElement>(".flip-face-back .flip-shade");
-        const frontSheen = this.dragLeaf.querySelector<HTMLElement>(".flip-face-front .flip-curl-sheen");
-        const backSheen = this.dragLeaf.querySelector<HTMLElement>(".flip-face-back .flip-curl-sheen");
-        this.applyLeafPose(
-          this.dragLeaf,
-          frontShade,
-          backShade,
-          frontSheen,
-          backSheen,
-          this.dragDir,
-          this.dragProgress,
-          true
-        );
+        this.applyLeafPose(leaf, ...lighting, this.dragDir, this.dragProgress, true);
       }
     });
 
@@ -2100,7 +2104,7 @@ export class BookEngine {
       this.stage.classList.remove("is-dragging-page");
       if ((!this.dragLeaf && !this.dragCurl) || this.dragDir === 0) return;
 
-      const leaf = this.dragLeaf;
+      const leaf = this.dragLeaf?.leaf;
       const curl = this.dragCurl;
       const dir = this.dragDir;
       const p = this.dragProgress;
