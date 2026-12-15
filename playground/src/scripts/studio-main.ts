@@ -11,6 +11,7 @@ import type { BookEngine } from "./book-engine";
 import type { VinylPlayerEngine } from "./vinyl-player";
 import { setRollingText, rollStatNumber } from "./rolling-digits";
 import { lazyStylesheet } from "./lazy-stylesheet";
+import vinylHifiCssUrl from "../styles/vinyl-hifi.css?url";
 import modalsCssUrl from "../styles/clothesline-modals.css?url";
 import { lowPower } from "./quality";
 import { currentSolarTerm } from "./solar-term";
@@ -47,6 +48,7 @@ function setGazePaused(root: HTMLElement, paused: boolean): void {
   gazeModule?.setGazeAvatarsPaused(root, paused);
 }
 
+const ensureVinylCss = lazyStylesheet("studio-vinyl-css", vinylHifiCssUrl);
 const loadModalsCss = lazyStylesheet("studio-modals-css", modalsCssUrl);
 let modalsCssReady = false;
 
@@ -170,9 +172,9 @@ function initStudio(): void {
   const ensureVinyl = (): Promise<VinylPlayerEngine | null> => {
     if (!vinylModal) return Promise.resolve(null);
     if (!vinylPromise) {
-      vinylPromise = import("./vinyl-player").then(
-        async ({ VinylPlayerEngine, ensureVinylCss }) => {
-          if (!(await ensureVinylCss())) {
+      vinylPromise = Promise.all([ensureVinylCss(), import("./vinyl-player")]).then(
+        ([styled, { VinylPlayerEngine }]) => {
+          if (!styled) {
             vinylPromise = null;
             return null;
           }

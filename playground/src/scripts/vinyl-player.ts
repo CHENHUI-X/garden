@@ -7,11 +7,7 @@
  * - Mechanical Hi-Fi switches: 33⅓ / 45 RPM speed + cozy analog vinyl crackle ambience.
  * - Immersive Apple-Music-style multi-line clickable synced lyrics + throttled lazy cover queue.
  */
-import { lazyStylesheet } from "./lazy-stylesheet";
-import vinylHifiCssUrl from "../styles/vinyl-hifi.css?url";
 import type { StudioSound } from "./studio-sound";
-
-export const ensureVinylCss = lazyStylesheet("studio-vinyl-css", vinylHifiCssUrl);
 
 export interface VinylTrack {
   name: string;
