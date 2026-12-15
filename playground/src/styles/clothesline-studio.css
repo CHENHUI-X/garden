@@ -345,7 +345,7 @@ html.dark .box {
   color: var(--paper);
 }
 
-.box:active {
+.box:is(:active, [data-press]) {
   transform: scale(0.96);
 }
 
@@ -469,7 +469,7 @@ html.dark .box {
   transform: translateY(-1px);
 }
 
-.ctrl-btn:active {
+.ctrl-btn:is(:active, [data-press]) {
   transform: scale(0.95);
 }
 
@@ -1487,12 +1487,12 @@ html.dark .gesture-hint {
 }
 
 .quick-pill:focus-visible,
-.quick-pill:active {
+.quick-pill:is(:active, [data-press]) {
   background: var(--stamp-ink);
   color: var(--stamp-paper);
 }
 
-.quick-pill:is(:focus-visible, :active) span.q-idx {
+.quick-pill:is(:focus-visible, :active, [data-press]) span.q-idx {
   color: inherit;
 }
 
@@ -2535,19 +2535,19 @@ html.dark .gesture-hint {
   }
 }
 
-.box:active,
-.ctrl-btn:active,
-.quick-pill:active,
-.book-tab:active,
-.mobile-turn-btn:active:not(:disabled) {
+.box:is(:active, [data-press]),
+.ctrl-btn:is(:active, [data-press]),
+.quick-pill:is(:active, [data-press]),
+.book-tab:is(:active, [data-press]),
+.mobile-turn-btn:is(:active, [data-press]):not(:disabled) {
   transition-duration: 105ms;
 }
 
-.mobile-turn-btn:active:not(:disabled),
-.quick-pill:active,
-.book-tab:active,
-.hw-chip:active,
-.vinyl-pane-tab:active {
+.mobile-turn-btn:is(:active, [data-press]):not(:disabled),
+.quick-pill:is(:active, [data-press]),
+.book-tab:is(:active, [data-press]),
+.hw-chip:is(:active, [data-press]),
+.vinyl-pane-tab:is(:active, [data-press]) {
   transform: scale(0.96);
 }
 

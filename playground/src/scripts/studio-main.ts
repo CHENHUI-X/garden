@@ -4,6 +4,7 @@
  * - Pure GPU-composited FLIP transform modal open/close & lazy code-split Book/Vinyl engines.
  * - Pointer target & rect caching (avoids redundant closest()/getBoundingClientRect() walks).
  */
+import "./control-press";
 import { loadWaline } from "./waline";
 import { StudioSound } from "./studio-sound";
 import { ClotheslineEngine } from "./clothesline-physics";
