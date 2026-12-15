@@ -500,6 +500,19 @@ function initStudio(): void {
       });
       return;
     }
+    // Capture the origin before inert, visibility and content changes invalidate layout.
+    let fromTx = 0;
+    let fromTy = 28;
+    let fromScale = 0.94;
+    if (!reducedMotion && sourceEl) {
+      const r = sourceEl.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      fromTx = (r.left + r.width * 0.5 - vw * 0.5) * 0.42;
+      fromTy = (r.top + r.height * 0.5 - vh * 0.5) * 0.42;
+      fromScale = Math.max(0.28, Math.min(0.62, r.width / vw));
+    }
+
     // Remember where focus came from so closing the dialog can restore it.
     const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!activeModal) {
@@ -542,26 +555,21 @@ function initStudio(): void {
     setCursorState("default");
     sound.sheetSlide(true);
 
+    // The FLIP starts at zero opacity. Shape the first rows now and the
+    // remaining rows on the next frame, before the sheet is fully visible.
+    if (!reducedMotion && modal.classList.contains("sheet-modal")) {
+      modal.classList.add("is-opening");
+    }
     modal.classList.add("is-open");
     modal.setAttribute("aria-hidden", "false");
     setBackgroundInert(true);
-    if (key !== "search") {
-      // Move focus into the dialog; search keeps its own input focus below.
-      getFocusables(modal)[0]?.focus({ preventScroll: true });
-    }
 
     if (key === "book") {
       sound.prepareBook();
       bookInst?.rebuild(false);
       if (slug) bookInst?.openChapterBySlug(slug);
-    } else if (key === "about") {
-      if (!lowPower && finePointer) initGaze(modal);
-      setGazePaused(modal, false);
-      runCountUp(modal);
     } else if (key === "search") {
       ensureSearchReady();
-      const input = document.getElementById("studio-search-input") as HTMLInputElement | null;
-      setTimeout(() => input?.focus(), 60);
     } else if (key === "vinyl") {
       void ensureVinyl().then((v) => {
         // Fetch may start now; the DOM render waits for the FLIP to finish.
@@ -572,23 +580,27 @@ function initStudio(): void {
     }
     vinylInst?.syncMiniDockVisibility();
 
+    // Let the first frame lay out the sheet once. Don't steal focus from
+    // someone who has already tapped a control or tabbed into the dialog.
+    const finishLayout = () => {
+      if (activeModal === modal && !modal.contains(document.activeElement)) {
+        const selector = key === "search" ? "#studio-search-input" : "[data-close-modal]";
+        modal.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+      }
+      // Focus reads layout, so release the remaining rows only after it.
+      modal.classList.remove("is-opening");
+      if (activeModal === modal && key === "about") {
+        runCountUp(modal);
+        if (finePointer) initGaze(modal);
+        setGazePaused(modal, false);
+      }
+    };
     if (reducedMotion) {
+      finishLayout();
       modalAnimating = false;
       return;
     }
-
-    // Pure GPU transform FLIP from clicked artifact center -> full screen
-    let fromTx = 0;
-    let fromTy = 28;
-    let fromScale = 0.94;
-    if (sourceEl) {
-      const r = sourceEl.getBoundingClientRect();
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      fromTx = (r.left + r.width * 0.5 - vw * 0.5) * 0.42;
-      fromTy = (r.top + r.height * 0.5 - vh * 0.5) * 0.42;
-      fromScale = Math.max(0.28, Math.min(0.62, r.width / vw));
-    }
+    requestAnimationFrame(() => requestAnimationFrame(finishLayout));
 
     const anim = modal.animate(
       [
@@ -1303,26 +1315,27 @@ function initStudio(): void {
 
   if (!reducedMotion) setTimeout(() => clothesline.sendBreezeWave(0.7), 280);
 
-  // 弹窗 CSS：仅在首次悬停可交互元素时预取，空闲时兜底；不阻塞首屏
+  const netConn = (navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  }).connection;
+  // Warm only the shared sheet when idle. Keep the individual engines lazy.
   const prefetchModals = () => { void loadModalsCss(); };
   const onModalsIntent = (e: Event) => {
-    if ((e.target as Element | null)?.closest("button, a, .hanger, [data-open-modal]")) {
+    if ((e.target as Element | null)?.closest(".hanger, [data-open-modal]")) {
       document.removeEventListener("pointerover", onModalsIntent);
+      document.removeEventListener("pointerdown", onModalsIntent);
       prefetchModals();
     }
   };
   document.addEventListener("pointerover", onModalsIntent, { passive: true });
-  if ("requestIdleCallback" in window) {
-    window.requestIdleCallback(prefetchModals, { timeout: 2200 });
-  } else {
-    setTimeout(prefetchModals, 1400);
+  document.addEventListener("pointerdown", onModalsIntent, { passive: true });
+  if (!netConn?.saveData && (!netConn?.effectiveType || netConn.effectiveType === "4g")) {
+    if ("requestIdleCallback" in window) window.requestIdleCallback(prefetchModals);
+    else setTimeout(prefetchModals, 1400);
   }
 
   // 留声机引擎与样式：悬停/点按入口或空闲时预取；低功耗、省流与慢速网络
   // 交给首次点击时的动态 import，避免首屏白付 27.6KB JS + 20.2KB CSS。
-  const netConn = (navigator as Navigator & {
-    connection?: { saveData?: boolean; effectiveType?: string };
-  }).connection;
   const prefetchVinyl = () => { void ensureVinyl(); };
   const onVinylIntent = (e: Event) => {
     if (

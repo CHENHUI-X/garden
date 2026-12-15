@@ -19,6 +19,18 @@
   display: flex;
 }
 
+/* The first frame already has the title and main content. Keep the
+   remaining grid items in flow without shaping their text twice. */
+.sheet-modal.is-opening :is(
+  .about-prose-col > :nth-child(n + 2),
+  .pin-note:nth-child(n + 3),
+  .search-card:nth-child(n + 4),
+  .tracklist-panel
+) {
+  content-visibility: hidden;
+  contain-intrinsic-block-size: auto 200px;
+}
+
 .sheet-topbar {
   flex-shrink: 0;
   height: 74px;
