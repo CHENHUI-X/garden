@@ -109,6 +109,7 @@ export class BookEngine {
   private dragLeaf: HTMLElement | null = null;
   private dragCurl: {
     root: HTMLElement;
+    fold: { mask: HTMLElement; paper: HTMLElement } | null;
     frontClip: HTMLElement;
     frontSheen: HTMLElement;
     underShadow: HTMLElement;
@@ -1522,7 +1523,22 @@ export class BookEngine {
       </div>
     `;
     const frontClip = root.querySelector<HTMLElement>(".curl-front-clip")!;
+    let fold = null;
     if (this.isMobile) {
+      // Both faces lie on the same side of the fold in screen space. Rotate
+      // one rectangular clip and undo its transform on the paper inside it.
+      const mask = document.createElement("div");
+      const paper = document.createElement("div");
+      mask.className = "curl-mask";
+      paper.className = "curl-paper";
+      mask.style.setProperty("--reach", diagLen + "px");
+      mask.style.setProperty("--page-width", pageW + "px");
+      mask.style.setProperty("--page-height", pageH + "px");
+      paper.append(frontClip, root.querySelector(".curl-back-wrap")!);
+      mask.appendChild(paper);
+      root.appendChild(mask);
+      fold = { mask, paper };
+
       // The cover stays clickable during preparation; only move a page
       // into the mirrored ink layer when it is already leaving the slot.
       const source = reversePlay ? frontClip.firstElementChild! : this.rightSlot.firstElementChild!;
@@ -1533,6 +1549,7 @@ export class BookEngine {
 
     return {
       root,
+      fold,
       frontClip,
       frontSheen: root.querySelector<HTMLElement>(".curl-front-sheen")!,
       underShadow: root.querySelector<HTMLElement>(".curl-under-shadow-band")!,
@@ -1563,8 +1580,14 @@ export class BookEngine {
     const H = rig.pageH;
     const s = Math.max(0, Math.min(1, progress));
 
-    if (s <= 0.001) {
-      rig.frontClip.style.clipPath = "none";
+    if (s <= 0.001 || (rig.fold && s >= 0.999)) {
+      if (rig.fold) {
+        // At the end the folded face has travelled past the single-page viewport.
+        rig.fold.mask.style.transform = s < 0.5 ? "none" : "translateX(-100%)";
+        rig.fold.paper.style.transform = "none";
+      } else {
+        rig.frontClip.style.clipPath = "none";
+      }
       rig.backSheet.style.opacity = "0";
       rig.frontSheen.style.opacity = "0";
       rig.underShadow.style.opacity = "0";
@@ -1611,8 +1634,12 @@ export class BookEngine {
       : 0;
 
     let backTransform: string;
-    // Clip polygons for unpeeled front page and reflected curled back page
-    if (!rig.mirror) {
+    if (rig.fold) {
+      const offset = W - xBot;
+      rig.fold.mask.style.transform = `translate3d(${-offset}px,0,0) rotate(${theta}rad)`;
+      rig.fold.paper.style.transform = `rotate(${-theta}rad) translate3d(${offset}px,0,0)`;
+      backTransform = `translate3d(${px}px,${-lift}px,0) rotate(${2 * theta}rad)`;
+    } else if (!rig.mirror) {
       rig.frontClip.style.clipPath = hitsRightEdge
         ? `polygon(0px 0px, ${W.toFixed(1)}px 0px, ${W.toFixed(1)}px ${yRight.toFixed(1)}px, ${xBot.toFixed(1)}px ${H.toFixed(1)}px, 0px ${H.toFixed(1)}px)`
         : `polygon(0px 0px, ${xTop.toFixed(1)}px 0px, ${xBot.toFixed(1)}px ${H.toFixed(1)}px, 0px ${H.toFixed(1)}px)`;
@@ -1728,7 +1755,7 @@ export class BookEngine {
         }
       }
 
-      const baseDuration = this.isMobile ? 640 : 760;
+      const baseDuration = this.isMobile ? 740 : 760;
       const duration = Math.max(260, Math.round(baseDuration * (1 - initialProgress)));
       const startTs = performance.now();
 
@@ -1831,13 +1858,14 @@ export class BookEngine {
   /** Smooth elastic lay-back when user releases a partial paper drag before threshold */
   private settleCancelledCurl(rig: NonNullable<BookEngine["dragCurl"]>, fromProgress: number, biasY: number): void {
     this.isTurning = true;
-    const duration = Math.max(160, Math.round(280 * Math.max(0.25, fromProgress)));
+    const duration = 240 + Math.round(260 * fromProgress);
     const startTs = performance.now();
     const frame = (now: number) => {
       this.activeFlipRaf = 0;
       if (!this.isTurning) return;
       const raw = Math.max(0, Math.min(1, (now - startTs) / duration));
-      const eased = 1 - Math.pow(1 - raw, 3);
+      // Smooth release with zero velocity at rest.
+      const eased = raw * raw * (3 - 2 * raw);
       const p = fromProgress * (1 - eased);
       const curlS = rig.reversePlay ? 1 - p : p;
       this.updateCurlRig(rig, curlS, biasY * (1 - eased));

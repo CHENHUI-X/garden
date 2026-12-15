@@ -3572,8 +3572,32 @@ html.dark .pin-waline-slot .wl-panel {
     width: 100%;
   }
 
+  /* The right edge is the fold. Overscan keeps the other three edges
+     outside the page at every angle, without resizing the clip per frame. */
+  .curl-mask {
+    position: absolute;
+    right: 0;
+    bottom: calc(-1 * var(--page-width));
+    width: var(--reach);
+    height: calc(var(--reach) + var(--page-width));
+    overflow: clip;
+    transform-style: preserve-3d;
+    transform-origin: right var(--reach);
+    z-index: 17;
+  }
+
+  .curl-paper {
+    position: absolute;
+    right: 0;
+    bottom: var(--page-width);
+    width: var(--page-width);
+    height: var(--page-height);
+    transform-origin: right bottom;
+  }
+
   .curl-front-clip,
   .curl-back-sheet {
+    will-change: transform;
     border-radius: 4px;
   }
 
