@@ -3369,45 +3369,6 @@ html.dark .pin-waline-slot .wl-panel {
     height: 34px;
   }
 
-  .bottom-strip {
-    padding: 0 12px max(10px, env(safe-area-inset-bottom));
-    grid-template-columns: 1fr;
-    gap: 7px;
-  }
-
-  .motto-block {
-    text-align: center;
-    margin: 0 auto;
-  }
-
-  .motto-eyebrow {
-    display: none;
-  }
-
-  .motto-text {
-    font-size: 11.5px;
-    opacity: 0.72;
-    letter-spacing: 0.04em;
-  }
-
-  .gesture-hint {
-    display: none;
-  }
-
-  .quick-nav {
-    justify-content: center;
-    flex-wrap: nowrap;
-    gap: 5px;
-  }
-
-  .quick-pill {
-    height: 30px;
-    padding: 0 9px;
-    font-size: 11px;
-    white-space: nowrap;
-    flex-shrink: 0;
-  }
-
   /* Sheet modals on mobile */
   .sheet-topbar {
     height: 58px;

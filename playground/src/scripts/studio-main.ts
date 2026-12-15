@@ -1,7 +1,6 @@
 /**
  * CHENHUI Studio Homepage Main Orchestrator (Performance-tuned Single-rAF Build).
  * - Single unified requestAnimationFrame loop driving Canvas clothesline + dust + magnetic cursor.
- * - Pre-baked static 128x128 paper grain PNG tile in CSS (zero runtime canvas or SVG lag).
  * - Pure GPU-composited FLIP transform modal open/close & lazy code-split Book/Vinyl engines.
  * - Pointer target & rect caching (avoids redundant closest()/getBoundingClientRect() walks).
  */
@@ -811,8 +810,6 @@ function initStudio(): void {
   const soundBtn = document.getElementById("btn-sound");
   const syncSoundBtn = () => {
     soundBtn?.setAttribute("aria-pressed", String(sound.enabled));
-    const lbl = soundBtn?.querySelector<HTMLElement>(".ctrl-label");
-    if (lbl) lbl.textContent = sound.enabled ? "声效开" : "静音";
   };
   syncSoundBtn();
 
