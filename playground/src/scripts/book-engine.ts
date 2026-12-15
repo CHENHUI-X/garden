@@ -37,6 +37,7 @@ interface BookPage {
   folio?: number;
 }
 
+const PAPER_BACK = '<div class="curl-paper-back-wrap" aria-hidden="true" inert><div class="curl-paper-bleed"></div></div>';
 const CN_NUMS = ["壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖", "拾"];
 
 function escapeHtml(str: string): string {
@@ -80,7 +81,6 @@ export class BookEngine {
   private isMobile = false;
   private fontSize = 15.8;
   private reducedMotion = false;
-  private inkRevealed = false;
   private walineMountedFor = "";
   private imageMetaCache = new Map<string, { w: number; h: number; ratio: number }>();
   private preloadedImageSrcs = new Set<string>();
@@ -99,6 +99,8 @@ export class BookEngine {
   private dragActive = false;
   private dragPointerId = -1;
   private activeFlipRaf = 0;
+  private prepareRaf = 0;
+  private preparedCover: { leaf: HTMLElement | null; curl: BookEngine["dragCurl"] } | null = null;
   private dragDir: 1 | -1 | 0 = 0;
   private dragStartX = 0;
   private dragStartY = 0;
@@ -146,6 +148,13 @@ export class BookEngine {
     this.progressFill = modal.querySelector<HTMLElement>(".book-progress-fill")!;
     this.measureBox = document.getElementById("book-measure-sandbox")!;
 
+    if (!this.reducedMotion) {
+      this.shell.classList.add("ink-pending");
+      const ink = new Image();
+      ink.decoding = "async";
+      ink.src = "/images/ink-print.webp";
+      void ink.decode().catch(() => this.shell.classList.remove("ink-pending"));
+    }
     this.loadSourceData();
     this.bindControls();
     document.fonts.addEventListener("loadingdone", () => {
@@ -160,7 +169,7 @@ export class BookEngine {
   private scheduleIdleRebuild(): void {
     // On low-end hardware the speculative re-pagination costs more total work
     // than it saves on first open; let the open path pay it once instead.
-    if (lowPower) return;
+    if (lowPower || !this.paginationKey) return;
     if (this.modal.classList.contains("is-open")) return;
     const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
     if (conn?.saveData) return;
@@ -266,6 +275,7 @@ export class BookEngine {
   /** Cancel any in-flight drag curl or 3D page flip and clean up temporary overlays */
   public cancelActiveTurn(): void {
     this.closeLightbox?.();
+    this.clearPreparedCover();
     if (this.activeFlipRaf) {
       cancelAnimationFrame(this.activeFlipRaf);
       this.activeFlipRaf = 0;
@@ -289,7 +299,20 @@ export class BookEngine {
   }
 
   /** Build / rebuild pages whenever book opens or viewport/font size changes */
-  public rebuild(preserveRatio = false): void {
+  public async rebuild(preserveRatio = false): Promise<void> {
+    // Only the first build runs before the engine is published to the UI.
+    // Keep subsequent resizes and chapter jumps synchronous and atomic.
+    const initial = !this.paginationKey;
+    let start = performance.now();
+    for (const _ of this.layoutPages(preserveRatio)) {
+      if (initial && performance.now() - start >= 6) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+        start = performance.now();
+      }
+    }
+  }
+
+  private *layoutPages(preserveRatio: boolean): Generator<void> {
     this.cancelActiveTurn();
     const prevTotal = Math.max(1, this.totalSpreads() - 1);
     const ratio = preserveRatio ? this.spreadIndex / prevTotal : 0;
@@ -353,10 +376,11 @@ export class BookEngine {
     });
 
     // Paginate every real blog post into discrete print pages
-    this.posts.forEach((post, chIdx) => {
+    for (const [chIdx, post] of this.posts.entries()) {
+      yield;
       const startFolio = this.pages.length;
       this.chapterStartPage.push(startFolio);
-      const chunks = this.paginatePost(post, chIdx, pageW, pageH, imgMaxH);
+      const chunks = yield* this.paginatePost(post, chIdx, pageW, pageH, imgMaxH);
       chunks.forEach((chunkHtml, partIdx) => {
         const folio = this.pages.length;
         const isLastPart = partIdx === chunks.length - 1;
@@ -375,7 +399,7 @@ export class BookEngine {
           ),
         });
       });
-    });
+    }
 
     // Ensure Appendix starts on a clean Left page on desktop (odd index in pages array)
     if (!this.isMobile && this.pages.length % 2 === 0) {
@@ -487,7 +511,7 @@ export class BookEngine {
   }
 
   /** Split rendered HTML of a post into exact-height page chunks */
-  private paginatePost(post: PostMeta, chIdx: number, pageW: number, pageH: number, imgMaxH: number): string[] {
+  private *paginatePost(post: PostMeta, chIdx: number, pageW: number, pageH: number, imgMaxH: number): Generator<void, string[]> {
     const sandbox = document.createElement("div");
     sandbox.className = "page-body";
     sandbox.style.width = `${Math.floor(pageW)}px`;
@@ -527,24 +551,9 @@ export class BookEngine {
     const chunks: string[] = [];
     const safeH = pageH - 12;
 
-    // Lay out every block in a single pass. Keep these same nodes for the page
-    // assembly so the browser can reuse their text layout and image resources.
-    const blocks = document.createDocumentFragment();
-    const mediaBlocks = new Set<Node>();
-    for (const node of queue) {
-      if (node instanceof HTMLElement && node.querySelector("img")) {
-        this.stampMeasureImageSizes(node, pageW, imgMaxH);
-        mediaBlocks.add(node);
-      }
-      blocks.appendChild(node);
-    }
-    sandbox.appendChild(blocks);
-    const estHeights = queue.map((node) => node instanceof HTMLElement ? node.offsetHeight : 28);
-    sandbox.replaceChildren();
-
-    let runningH = 0;
+    // Measure directly on the current page. No full-chapter layout before
+    // the first page, and no estimated line heights for mixed CJK text.
     const flushPage = () => {
-      runningH = 0;
       sandbox.querySelectorAll<HTMLImageElement>("img[data-measure-sized]").forEach((img) => {
         img.style.removeProperty("width");
         img.style.removeProperty("height");
@@ -559,20 +568,17 @@ export class BookEngine {
 
     let i = 0;
     while (i < queue.length) {
-      // Photo fitting can modify the image on an unsuccessful attempt.
-      const node = mediaBlocks.has(queue[i]) ? queue[i].cloneNode(true) : queue[i];
-      const isFigure = node instanceof HTMLElement && node.classList.contains("book-figure");
-      sandbox.appendChild(node);
-
-      runningH += (estHeights[i] || 28) + 14;
-      if (!isFigure && runningH < safeH - 28 && i + 1 < queue.length) {
-        i++;
-        continue;
+      yield;
+      let node = queue[i];
+      // Photo fitting may change dimensions on a failed attempt.
+      if (node instanceof HTMLElement && node.querySelector("img")) {
+        const copy = node.cloneNode(true) as HTMLElement;
+        this.stampMeasureImageSizes(copy, pageW, imgMaxH);
+        node = copy;
       }
-
+      sandbox.appendChild(node);
       const measuredH = sandbox.scrollHeight;
       if (measuredH <= safeH) {
-        runningH = measuredH;
         i++;
         continue;
       }
@@ -637,7 +643,6 @@ export class BookEngine {
           }
           flushPage();
           queue.splice(i, 0, lastEl);
-          estHeights.splice(i, 0, 80);
           continue;
         }
       }
@@ -689,7 +694,6 @@ export class BookEngine {
           nextP.classList.add("no-indent");
           nextP.textContent = rest;
           queue[i] = nextP;
-          estHeights[i] = 9999;
         } else {
           i++;
         }
@@ -768,21 +772,7 @@ export class BookEngine {
         <div class="frontispiece">
           <div class="front-art-wrap" aria-hidden="true">
             <svg viewBox="0 0 240 210" width="210" height="190">
-              <defs>
-                <filter id="book-ink-filter" x="-30%" y="-30%" width="160%" height="160%">
-                  <feTurbulence type="fractalNoise" baseFrequency="0.022" numOctaves="3" seed="11" result="noise"/>
-                  <feDisplacementMap in="SourceGraphic" in2="noise" scale="28" xChannelSelector="R" yChannelSelector="G"/>
-                </filter>
-                <mask id="book-ink-mask" maskUnits="userSpaceOnUse" x="-40" y="-40" width="320" height="290">
-                  <g filter="url(#book-ink-filter)">
-                    <circle class="ink-blob" cx="85" cy="95" r="0" fill="#fff"/>
-                    <circle class="ink-blob" cx="155" cy="115" r="0" fill="#fff"/>
-                    <circle class="ink-blob" cx="120" cy="65" r="0" fill="#fff"/>
-                    <circle class="ink-blob" cx="120" cy="150" r="0" fill="#fff"/>
-                  </g>
-                </mask>
-              </defs>
-              <g mask="url(#book-ink-mask)">
+              <g>
                 <!-- Minimalist northern plain horizon, sun & bicycle silhouette -->
                 <circle cx="156" cy="58" r="24" fill="var(--accent)" opacity="0.18"/>
                 <circle cx="156" cy="58" r="14" fill="var(--accent)" opacity="0.82"/>
@@ -979,7 +969,55 @@ export class BookEngine {
     return Math.ceil(pageIdx / 2);
   }
 
-  private renderCurrentSpread(): void {
+  private clearPreparedCover(): void {
+    if (this.prepareRaf) cancelAnimationFrame(this.prepareRaf);
+    this.prepareRaf = 0;
+    if (!this.preparedCover) return;
+    this.preparedCover.leaf?.remove();
+    this.preparedCover.curl?.root.remove();
+    this.preparedCover = null;
+    this.rightSlot.querySelector(".page-cover + .page-sheet")?.remove();
+  }
+
+  // Only prepare the first spread. Split the reverse and the underlying
+  // sheet across two frames so they don't compete with the opening animation.
+  private prepareCover(): void {
+    const next = this.getSpreadPages(1);
+    const leaf = this.isMobile ? null : this.createFlipLeaf("", next.left!.html, 0, true);
+    const curl = this.isMobile ? this.createCurlRig("", PAPER_BACK, false, false, true) : null;
+    if (curl) this.updateCurlRig(curl, 0);
+    (curl?.root ?? leaf!).style.visibility = "hidden";
+    this.preparedCover = { leaf, curl };
+    this.prepareRaf = requestAnimationFrame(() => this.prepareUnderlay());
+  }
+
+  private prepareUnderlay(): void {
+    this.prepareRaf = 0;
+    const page = this.getSpreadPages(1).right!;
+    this.rightSlot.firstElementChild!.insertAdjacentHTML("afterend", page.html);
+  }
+
+  private startCover() {
+    // Early input takes ownership of any work the scheduled frames haven't done.
+    if (!this.preparedCover) {
+      cancelAnimationFrame(this.prepareRaf);
+      this.prepareCover();
+    }
+    if (this.prepareRaf) {
+      cancelAnimationFrame(this.prepareRaf);
+      this.prepareUnderlay();
+    }
+    const prepared = this.preparedCover!;
+    this.preparedCover = null;
+    const { leaf, curl } = prepared;
+    const front = curl?.frontClip ?? leaf!.querySelector(".flip-face-front")!;
+    front.prepend(this.rightSlot.firstElementChild!);
+    (curl?.root ?? leaf!).style.visibility = "";
+    return prepared;
+  }
+
+  private renderCurrentSpread(landedCover = false): void {
+    this.clearPreparedCover();
     if (!this.isTurning && !this.dragCurl && !this.dragLeaf) {
       this.shell.querySelectorAll(".curl-stage, .flip-leaf").forEach((el) => el.remove());
     }
@@ -990,15 +1028,22 @@ export class BookEngine {
     const canPrev = this.spreadIndex > 0;
     const canNext = this.spreadIndex < this.totalSpreads() - 1;
 
-    this.leftSlot.innerHTML =
-      (left?.html || "") +
-      `<div class="corner-peel corner-peel-left ${canPrev ? "enabled" : ""}" aria-hidden="true"></div>`;
-    this.rightSlot.innerHTML =
-      (right?.html || "") +
-      (this.isMobile && canPrev
-        ? `<div class="corner-peel corner-peel-left enabled" aria-hidden="true"></div>`
-        : "") +
-      `<div class="corner-peel corner-peel-right ${canNext && !isClosed ? "enabled" : ""}" aria-hidden="true"></div>`;
+    const leftPeel = `<div class="corner-peel corner-peel-left ${canPrev ? "enabled" : ""}" aria-hidden="true"></div>`;
+    const rightPeel = `<div class="corner-peel corner-peel-right ${canNext && !isClosed ? "enabled" : ""}" aria-hidden="true"></div>`;
+    if (landedCover) {
+      // The actual first pages are already in place. Keep their laid-out text and SVG.
+      this.leftSlot.querySelector(".corner-peel-left")?.classList.add("enabled");
+      if (this.isMobile) this.rightSlot.insertAdjacentHTML("beforeend", leftPeel);
+      this.rightSlot.querySelector(".corner-peel-right")?.classList.add("enabled");
+    } else {
+      this.leftSlot.innerHTML = (left?.html || "") + leftPeel;
+      this.rightSlot.innerHTML = (right?.html || "") + (this.isMobile && canPrev ? leftPeel : "") + rightPeel;
+    }
+    if (!this.reducedMotion && this.spreadIndex === 0) {
+      this.prepareRaf = requestAnimationFrame(() => {
+        this.prepareRaf = requestAnimationFrame(() => this.prepareCover());
+      });
+    }
     this.rightSlot.classList.remove("is-hover-left", "is-hover-right");
 
     this.prevBtn.disabled = !canPrev;
@@ -1048,12 +1093,21 @@ export class BookEngine {
       btn.classList.toggle("active", active);
     });
 
-    // Trigger SVG ink-blot reveal when landing on Frontispiece
-    if ((left?.kind === "frontispiece" || right?.kind === "frontispiece") && !this.inkRevealed) {
-      this.triggerInkReveal();
-    } else if (left?.kind === "frontispiece" || right?.kind === "frontispiece") {
-      // Remove SVG ink mask on revisit for instant zero-filter rendering
-      this.modal.querySelector<SVGGElement>('[mask="url(#book-ink-mask)"]')?.removeAttribute("mask");
+    if (this.shell.classList.contains("ink-pending") &&
+        (left?.kind === "frontispiece" || right?.kind === "frontispiece")) {
+      // 32 alpha masks baked from the four original ink blots and their
+      // displacement filter. Only the illustration repaints during reveal.
+      const art = this.shell.querySelector<HTMLElement>(".front-art-wrap")!;
+      const reveal = art.animate(
+        [{ maskPosition: "0% 0%" }, { maskPosition: "0% 100%" }],
+        { duration: 682, easing: "steps(31)", fill: "forwards" }
+      );
+      const finish = () => {
+        this.shell.classList.remove("ink-pending");
+        reveal.oncancel = null;
+        reveal.cancel();
+      };
+      reveal.onfinish = reveal.oncancel = finish;
     }
 
     // Re-bind inside-page interactive buttons (TOC jumps, Cover open)
@@ -1067,45 +1121,6 @@ export class BookEngine {
         void this.mountWalineInBook(slug);
       }
     }
-  }
-
-  private triggerInkReveal(): void {
-    this.inkRevealed = true;
-    const blobs = Array.from(this.modal.querySelectorAll<SVGCircleElement>(".ink-blob"));
-    if (!blobs.length) return;
-    if (this.reducedMotion || lowPower) {
-      // Skip the per-frame feTurbulence/feDisplacementMap rasterization entirely:
-      // paint the final frame and release the mask right away.
-      blobs.forEach((b) => b.setAttribute("r", "145"));
-      this.modal.querySelector<SVGGElement>('[mask="url(#book-ink-mask)"]')?.removeAttribute("mask");
-      return;
-    }
-    const delays = [0, 120, 210, 300];
-    const start = performance.now();
-    const duration = 1100;
-    const step = (now: number) => {
-      if (!blobs[0]?.isConnected) return;
-      let done = true;
-      blobs.forEach((b, idx) => {
-        const elapsed = now - start - (delays[idx] || 0);
-        if (elapsed <= 0) {
-          done = false;
-          return;
-        }
-        const p = Math.min(1, elapsed / duration);
-        const eased = 1 - Math.pow(1 - p, 3);
-        b.setAttribute("r", (eased * 145).toFixed(1));
-        if (p < 1) done = false;
-      });
-      if (!done) {
-        requestAnimationFrame(step);
-      } else {
-        // Release SVG displacement mask once reveal finishes so zero ongoing filter cost
-        const artGroup = this.modal.querySelector<SVGGElement>('[mask="url(#book-ink-mask)"]');
-        artGroup?.removeAttribute("mask");
-      }
-    };
-    requestAnimationFrame(step);
   }
 
   private bindDynamicPageButtons(): void {
@@ -1352,7 +1367,7 @@ export class BookEngine {
   /** Jump to any spread with smooth 3D page flip animation */
   public goToSpread(targetSpread: number): void {
     const clamped = Math.max(0, Math.min(this.totalSpreads() - 1, targetSpread));
-    if (clamped === this.spreadIndex || this.isTurning) return;
+    if (clamped === this.spreadIndex || this.isTurning || this.dragDir !== 0) return;
 
     if (this.reducedMotion) {
       this.spreadIndex = clamped;
@@ -1361,6 +1376,12 @@ export class BookEngine {
     }
 
     const dir: 1 | -1 = clamped > this.spreadIndex ? 1 : -1;
+    if (this.spreadIndex === 0 && clamped === 1) {
+      const { leaf, curl } = this.startCover();
+      this.animateFlip(0, 1, dir, 0, leaf ?? undefined, curl ?? undefined);
+      return;
+    }
+    this.clearPreparedCover();
     this.animateFlip(this.spreadIndex, clamped, dir, 0);
   }
 
@@ -1416,10 +1437,10 @@ export class BookEngine {
       leaf.style.transform = `translate3d(${slideX.toFixed(2)}%, 0, 0.5px) rotateY(${angle.toFixed(2)}deg)`;
       const fadeOut = dir === 1 ? (p > 0.65 ? 1 - (p - 0.65) / 0.35 : 1) : (p < 0.35 ? p / 0.35 : 1);
       leaf.style.opacity = Math.max(0, Math.min(1, fadeOut)).toFixed(3);
-      if (frontShade) frontShade.style.setProperty("--shade", (softLift * 0.38).toFixed(3));
+      if (frontShade) frontShade.style.opacity = (softLift * 0.38).toFixed(3);
       if (frontSheen) {
         const crestFrac = 0.88 - p * 0.76;
-        frontSheen.style.setProperty("--sheen-x", `${((crestFrac - 1) * 50).toFixed(2)}%`);
+        frontSheen.style.transform = `translate3d(${((crestFrac - 1) * 100 / 1.16).toFixed(2)}%, 0, 0)`;
         frontSheen.style.opacity = (softLift * 0.72).toFixed(3);
       }
       this.castRight.style.opacity = (softLift * 0.42).toFixed(3);
@@ -1438,24 +1459,24 @@ export class BookEngine {
     if (frontSheen) {
       const frontPhase = Math.min(1, phase * 2);
       const crestFrac = 0.88 - frontPhase * 0.76;
-      frontSheen.style.setProperty("--sheen-x", `${((crestFrac - 1) * 50).toFixed(2)}%`);
+      frontSheen.style.transform = `translate3d(${((crestFrac - 1) * 100 / 1.16).toFixed(2)}%, 0, 0)`;
       frontSheen.style.opacity = (Math.sin(frontPhase * Math.PI) * 0.88 * flexFactor).toFixed(3);
     }
     if (backSheen) {
       const backPhase = Math.max(0, (phase - 0.5) * 2);
       const crestFrac = 0.12 + backPhase * 0.76;
-      backSheen.style.setProperty("--sheen-x", `${((crestFrac - 1) * 50).toFixed(2)}%`);
+      backSheen.style.transform = `translate3d(${((crestFrac - 1) * 100 / 1.16).toFixed(2)}%, 0, 0)`;
       backSheen.style.opacity = (Math.sin(backPhase * Math.PI) * 0.88 * flexFactor).toFixed(3);
     }
 
     // Smooth progressive paper shading as the page turns away from overhead light
     if (frontShade) {
       const s = phase < 0.5 ? Math.sin(phase * Math.PI) * 0.48 : 0.48;
-      frontShade.style.setProperty("--shade", s.toFixed(3));
+      frontShade.style.opacity = s.toFixed(3);
     }
     if (backShade) {
       const s = phase > 0.5 ? Math.sin((1 - phase) * Math.PI) * 0.44 : 0.44;
-      backShade.style.setProperty("--shade", s.toFixed(3));
+      backShade.style.opacity = s.toFixed(3);
     }
 
     // Dynamic angle-coupled cast shadows fanning outward & tapering inward from the spine
@@ -1472,7 +1493,8 @@ export class BookEngine {
     frontHtml: string,
     backHtml: string,
     mirror: boolean,
-    reversePlay = false
+    reversePlay = false,
+    preparingCover = false
   ): NonNullable<BookEngine["dragCurl"]> {
     const pageW = this.isMobile ? this.shell.clientWidth : this.shell.clientWidth * 0.5;
     const pageH = this.shell.clientHeight;
@@ -1499,11 +1521,19 @@ export class BookEngine {
         </div>
       </div>
     `;
+    const frontClip = root.querySelector<HTMLElement>(".curl-front-clip")!;
+    if (this.isMobile) {
+      // The cover stays clickable during preparation; only move a page
+      // into the mirrored ink layer when it is already leaving the slot.
+      const source = reversePlay ? frontClip.firstElementChild! : this.rightSlot.firstElementChild!;
+      const ink = reversePlay || preparingCover ? source.cloneNode(true) : source;
+      root.querySelector(".curl-paper-bleed")!.appendChild(ink);
+    }
     this.shell.appendChild(root);
 
     return {
       root,
-      frontClip: root.querySelector<HTMLElement>(".curl-front-clip")!,
+      frontClip,
       frontSheen: root.querySelector<HTMLElement>(".curl-front-sheen")!,
       underShadow: root.querySelector<HTMLElement>(".curl-under-shadow-band")!,
       flapShadow: root.querySelector<HTMLElement>(".curl-flap-shadow")!,
@@ -1675,7 +1705,7 @@ export class BookEngine {
             const front = cur.right?.html || "";
             rig = this.createCurlRig(
               front,
-              `<div class="curl-paper-back-wrap"><div class="curl-paper-bleed">${front}</div></div>`,
+              PAPER_BACK,
               false,
               false
             );
@@ -1684,7 +1714,7 @@ export class BookEngine {
             const front = nxt.right?.html || "";
             rig = this.createCurlRig(
               front,
-              `<div class="curl-paper-back-wrap"><div class="curl-paper-bleed">${front}</div></div>`,
+              PAPER_BACK,
               false,
               true
             );
@@ -1705,7 +1735,7 @@ export class BookEngine {
       const frame = (now: number) => {
         this.activeFlipRaf = 0;
         if (!this.isTurning) return;
-        const raw = Math.min(1, (now - startTs) / duration);
+        const raw = Math.max(0, Math.min(1, (now - startTs) / duration));
         const eased = this.softPaperEase(raw);
         const p = initialProgress + (1 - initialProgress) * eased;
         const curlS = rig!.reversePlay ? 1 - p : p;
@@ -1725,7 +1755,7 @@ export class BookEngine {
           if (this.ribbon) this.ribbon.style.transform = "";
           this.spreadIndex = toSpread;
           this.isTurning = false;
-          this.renderCurrentSpread();
+          this.renderCurrentSpread(fromSpread === 0 && toSpread === 1);
         }
       };
 
@@ -1735,11 +1765,13 @@ export class BookEngine {
 
     // Stiff Hardcover Front-Board 3D Hinge Animation
     let leaf = existingLeaf;
+    let pendingBack = "";
     if (!leaf) {
       if (dir === 1) {
-        const frontHtml = cur.right?.html || "";
-        const backHtml = nxt.left?.html || "";
-        leaf = this.createFlipLeaf(frontHtml, backHtml, 0, true);
+        // The reverse stays hidden until 90°. Let the cover and TOC paint
+        // before laying out the illustration on the back of the board.
+        pendingBack = nxt.left?.html || "";
+        leaf = this.createFlipLeaf(cur.right?.html || "", "", 0, true);
         this.rightSlot.innerHTML = nxt.right?.html || "";
       } else {
         const frontHtml = nxt.right?.html || "";
@@ -1760,10 +1792,14 @@ export class BookEngine {
     const frame = (now: number) => {
       this.activeFlipRaf = 0;
       if (!this.isTurning) return;
-      const raw = Math.min(1, (now - startTs) / duration);
+      const raw = Math.max(0, Math.min(1, (now - startTs) / duration));
       const eased = this.softPaperEase(raw);
       const p = initialProgress + (1 - initialProgress) * eased;
 
+      if (pendingBack && p >= 0.08) {
+        leaf!.querySelector(".flip-face-back")!.insertAdjacentHTML("afterbegin", pendingBack);
+        pendingBack = "";
+      }
       this.applyLeafPose(leaf!, frontShade, backShade, frontSheen, backSheen, dir, p, true);
 
       if (this.ribbon) {
@@ -1774,6 +1810,8 @@ export class BookEngine {
       if (raw < 1) {
         this.activeFlipRaf = requestAnimationFrame(frame);
       } else {
+        const landedCover = openingFromCover && toSpread === 1;
+        if (landedCover) this.leftSlot.prepend(leaf!.querySelector(".flip-face-back > .page-sheet")!);
         leaf!.remove();
         this.shell.classList.remove("is-cover-opening");
         this.castLeft.style.opacity = "0";
@@ -1783,7 +1821,7 @@ export class BookEngine {
         if (this.ribbon) this.ribbon.style.transform = "";
         this.spreadIndex = toSpread;
         this.isTurning = false;
-        this.renderCurrentSpread();
+        this.renderCurrentSpread(landedCover);
       }
     };
 
@@ -1798,7 +1836,7 @@ export class BookEngine {
     const frame = (now: number) => {
       this.activeFlipRaf = 0;
       if (!this.isTurning) return;
-      const raw = Math.min(1, (now - startTs) / duration);
+      const raw = Math.max(0, Math.min(1, (now - startTs) / duration));
       const eased = 1 - Math.pow(1 - raw, 3);
       const p = fromProgress * (1 - eased);
       const curlS = rig.reversePlay ? 1 - p : p;
@@ -1959,20 +1997,19 @@ export class BookEngine {
         const nxt = this.getSpreadPages(target);
         const isHardcover = !this.isMobile && (this.spreadIndex === 0 || target === 0);
 
-        if (isHardcover) {
-          if (this.dragDir === 1) {
-            this.dragLeaf = this.createFlipLeaf(cur.right?.html || "", nxt.left?.html || "", 0, true);
-            this.rightSlot.innerHTML = nxt.right?.html || "";
-          } else {
-            this.dragLeaf = this.createFlipLeaf(nxt.right?.html || "", cur.left?.html || "", -180, true);
-            this.leftSlot.innerHTML = nxt.left?.html || "";
-          }
+        if (this.spreadIndex === 0) {
+          const { leaf, curl } = this.startCover();
+          this.dragLeaf = leaf;
+          this.dragCurl = curl;
+        } else if (isHardcover) {
+          this.dragLeaf = this.createFlipLeaf(nxt.right?.html || "", cur.left?.html || "", -180, true);
+          this.leftSlot.innerHTML = nxt.left?.html || "";
         } else if (this.isMobile) {
           if (this.dragDir === 1) {
             const front = cur.right?.html || "";
             this.dragCurl = this.createCurlRig(
               front,
-              `<div class="curl-paper-back-wrap"><div class="curl-paper-bleed">${front}</div></div>`,
+              PAPER_BACK,
               false,
               false
             );
@@ -1981,7 +2018,7 @@ export class BookEngine {
             const front = nxt.right?.html || "";
             this.dragCurl = this.createCurlRig(
               front,
-              `<div class="curl-paper-back-wrap"><div class="curl-paper-bleed">${front}</div></div>`,
+              PAPER_BACK,
               false,
               true
             );

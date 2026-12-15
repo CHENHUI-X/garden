@@ -152,7 +152,7 @@ function initStudio(): void {
             return null;
           }
           const engine = new BookEngine(bookModal, sound);
-          engine.rebuild(false);
+          await engine.rebuild(false);
           // The opening animation and its audio get their own browser task.
           await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
           bookInst = engine;

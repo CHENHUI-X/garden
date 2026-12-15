@@ -1139,12 +1139,12 @@ html.dark .social-chip {
   background: radial-gradient(ellipse 66% 58% at 50% 54%, rgba(16, 12, 8, 0.32) 0%, rgba(16, 12, 8, 0.12) 52%, transparent 78%);
   pointer-events: none;
   z-index: 0;
+  transform-origin: right center;
   transition: opacity 0.5s var(--ease), transform 0.72s var(--ease-expo);
 }
 
 .book-shell.is-closed .book-shadow {
-  left: 50%;
-  right: -6px;
+  transform: scaleX(.5);
 }
 
 /* Hardcover binding rim underneath open pages */
@@ -1155,11 +1155,12 @@ html.dark .social-chip {
   background: linear-gradient(90deg, var(--book-cover) 0%, var(--book-cover-2) 48%, #10131a 50%, var(--book-cover-2) 52%, var(--book-cover) 100%);
   box-shadow: 0 26px 56px -18px rgba(10, 8, 6, 0.52);
   z-index: 1;
-  transition: clip-path 0.65s var(--ease-expo), opacity 0.4s var(--ease);
+  transform-origin: right center;
+  transition: transform 0.65s var(--ease-expo), opacity 0.4s var(--ease);
 }
 
 .book-shell.is-closed .book-board {
-  clip-path: inset(0 0 0 50% round 0 12px 12px 0);
+  transform: scaleX(.5);
 }
 
 /* Dynamic stacked paper fore-edges on left & right (GPU transform scaleX, zero width layout) */
@@ -1384,29 +1385,30 @@ html.dark .book-edge-right {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 0;
-  width: 200%;
+  /* Crop the transparent ends of the original double-width gradient. */
+  left: 48%;
+  width: 116%;
   pointer-events: none;
   opacity: 0;
   z-index: 19;
   will-change: transform, opacity;
-  transform: translate3d(var(--sheen-x, -25%), 0, 0);
+  transform: translate3d(-43.1%, 0, 0);
   background: linear-gradient(
     90deg,
-    transparent 24%,
-    rgba(255, 252, 244, 0.42) 50%,
-    rgba(24, 18, 12, 0.1) 66%,
-    transparent 82%
+    transparent 0%,
+    rgba(255, 252, 244, 0.42) 44.83%,
+    rgba(24, 18, 12, 0.1) 72.41%,
+    transparent 100%
   );
 }
 
 html.dark .flip-curl-sheen {
   background: linear-gradient(
     90deg,
-    transparent 24%,
-    rgba(255, 236, 204, 0.16) 50%,
-    rgba(0, 0, 0, 0.2) 66%,
-    transparent 82%
+    transparent 0%,
+    rgba(255, 236, 204, 0.16) 44.83%,
+    rgba(0, 0, 0, 0.2) 72.41%,
+    transparent 100%
   );
 }
 
@@ -1415,7 +1417,7 @@ html.dark .flip-curl-sheen {
   inset: 0;
   pointer-events: none;
   background: linear-gradient(90deg, rgba(16, 12, 8, 0.26) 0%, rgba(16, 12, 8, 0.08) 36%, transparent 80%);
-  opacity: var(--shade, 0);
+  opacity: 0;
   z-index: 20;
 }
 
@@ -1751,8 +1753,9 @@ html.dark .curl-stage.is-mirror .curl-back-sheen {
 .curl-paper-bleed {
   width: 100%;
   height: 100%;
+  contain: layout paint;
   transform: scaleX(-1);
-  opacity: 0.13;
+  opacity: .13;
   pointer-events: none;
 }
 
@@ -1795,7 +1798,10 @@ html.dark .curl-stage.is-mirror .curl-back-sheen {
   text-transform: uppercase;
 }
 
+/* The pagination sandbox and printed pages must shape identical glyphs.
+   Avoid per-character font fallback when measuring long Chinese paragraphs. */
 .page-body {
+  --font-serif: system-ui;
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -2095,6 +2101,13 @@ html.dark .curl-stage.is-mirror .curl-back-sheen {
   display: none;
 }
 
+/* The next sheet is already typeset, but cannot receive focus or clicks. */
+.book-slot-right > .page-cover + .page-sheet {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+
 /* --- Hardcover Front Cover Page --- */
 .page-cover {
   width: 100%;
@@ -2238,6 +2251,10 @@ html.dark .curl-stage.is-mirror .curl-back-sheen {
 }
 
 /* --- Frontispiece (扉页 with SVG Ink Reveal) --- */
+html.low-power :is(.frontispiece, .toc-list) {
+  --font-serif: system-ui;
+}
+
 .frontispiece {
   height: 100%;
   display: flex;
@@ -2256,6 +2273,10 @@ html.dark .curl-stage.is-mirror .curl-back-sheen {
   justify-content: center;
   margin-top: 8px;
   flex-shrink: 0;
+}
+
+.ink-pending .front-art-wrap {
+  mask: url("/images/ink-print.webp") no-repeat 0 0 / 100% 3200%;
 }
 
 .front-art-wrap svg {
@@ -3510,8 +3531,9 @@ html.dark .pin-waline-slot .wl-panel {
     transform: none;
   }
 
+  .book-shell.is-closed .book-shadow,
   .book-shell.is-closed .book-board {
-    clip-path: none;
+    transform: none;
   }
 
   .book-board {
