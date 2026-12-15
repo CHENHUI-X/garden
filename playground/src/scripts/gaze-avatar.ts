@@ -6,6 +6,8 @@
  * - Zero idle CPU/GPU usage: rAF stops when settled & between blinks; pauses off-screen.
  */
 
+import { dprCap } from "./quality";
+
 const VERT_SRC = `
 attribute vec2 aPos;
 varying vec2 vUv;
@@ -256,7 +258,7 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
 
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, dprCap);
   const cssExtent = Math.max(canvas.clientWidth || 180, canvas.clientHeight || 180);
   const size = Math.min(512, Math.max(128, Math.round(cssExtent * dpr)));
   canvas.width = size;
@@ -353,6 +355,9 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     }, wait);
   };
 
+  let pointerX = 0;
+  let pointerY = 0;
+  let pointerMoved = false;
   const tick = (now: number) => {
     inst.rafId = 0;
     if (!canvas.isConnected) {
@@ -361,6 +366,12 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     }
     if (!inst.ready || !inst.visible || inst.paused || document.hidden) return;
 
+    if (pointerMoved) {
+      pointerMoved = false;
+      updateRect(now);
+      inst.tx = Math.tanh((pointerX - inst.cx) / RADIUS_X);
+      inst.ty = Math.tanh((pointerY - inst.cy) / RADIUS_Y);
+    }
     const dt = inst.lastTime > 0 ? Math.min(48, Math.max(4, now - inst.lastTime)) : 16.67;
     inst.lastTime = now;
 
@@ -444,9 +455,9 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     }
     if (!inst.ready || !inst.visible || inst.paused) return;
     const now = performance.now();
-    updateRect(now);
-    inst.tx = Math.max(-1, Math.min(1, Math.tanh((e.clientX - inst.cx) / RADIUS_X)));
-    inst.ty = Math.max(-1, Math.min(1, Math.tanh((e.clientY - inst.cy) / RADIUS_Y)));
+    pointerX = e.clientX;
+    pointerY = e.clientY;
+    pointerMoved = true;
     inst.lastMoveAt = now;
     if (inst.idleTimer) {
       window.clearTimeout(inst.idleTimer);
@@ -459,6 +470,7 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
   };
 
   const onPointerLeave = () => {
+    pointerMoved = false;
     inst.tx = 0;
     inst.ty = 0;
     inst.targetHover = 0;
@@ -518,7 +530,8 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     }
   };
 
-  window.addEventListener("pointermove", onPointerMove, { passive: true });
+  // Queue the frame's geometry read before the magnetic cursor writes styles.
+  window.addEventListener("pointermove", onPointerMove, { capture: true, passive: true });
   document.documentElement.addEventListener("mouseleave", onPointerLeave, { passive: true });
   window.addEventListener("blur", onPointerLeave, { passive: true });
   window.addEventListener("resize", onViewportChange, { passive: true });
@@ -531,6 +544,7 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     if (inst.paused === paused) return;
     inst.paused = paused;
     if (paused) {
+      pointerMoved = false;
       if (inst.rafId !== 0) {
         window.cancelAnimationFrame(inst.rafId);
         inst.rafId = 0;
@@ -559,7 +573,7 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     if (inst.idleTimer) window.clearTimeout(inst.idleTimer);
     if (inst.blinkTimer) window.clearTimeout(inst.blinkTimer);
     observer.disconnect();
-    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointermove", onPointerMove, true);
     document.documentElement.removeEventListener("mouseleave", onPointerLeave);
     window.removeEventListener("blur", onPointerLeave);
     window.removeEventListener("resize", onViewportChange);

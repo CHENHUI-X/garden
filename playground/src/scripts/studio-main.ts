@@ -15,8 +15,7 @@ import modalsCssUrl from "../styles/clothesline-modals.css?url";
 import { lowPower } from "./quality";
 import { currentSolarTerm } from "./solar-term";
 
-// The WebGL gaze rig is heavy (shaders + textures) and is never used on low-power
-// or touch devices, so keep it out of the first-paint chunk and load it on demand.
+// Keep the pointer-tracking shader and textures out of the first-paint chunk.
 type GazeModule = typeof import("./gaze-avatar");
 let gazeModule: GazeModule | null = null;
 let gazePromise: Promise<GazeModule> | null = null;
@@ -58,11 +57,10 @@ function initStudio(): void {
   if (!stage || !ropeCanvas || !bookModal) return;
 
   // The static portrait is already painted; compile the gaze shader after the
-  // first idle window so it never delays the first frame. Low-memory devices
-  // and touch screens (no cursor to track) keep the static image.
+  // first idle window on devices with a pointer to track.
   const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
   const bootGaze = () => {
-    if (!lowPower && finePointer && !activeModal) initGaze(stage);
+    if (finePointer && !activeModal) initGaze(stage);
   };
   if ("requestIdleCallback" in window) {
     window.requestIdleCallback(bootGaze, { timeout: lowPower ? 1400 : 600 });
@@ -87,7 +85,8 @@ function initStudio(): void {
   let cursorVisible = false;
   let cursorActive = false;
   let cursorMode = "default";
-  let lastPointerTarget: EventTarget | null = null;
+  let pointerTarget: Element | null = null;
+  let lastPointerTarget: Element | null = null;
 
   const setCursorState = (
     mode: "default" | "rope" | "open" | "book" | "btn",
@@ -119,35 +118,17 @@ function initStudio(): void {
         if (!cursorVisible) {
           cx = mx;
           cy = my;
-          cursorEl.style.transform = `translate3d(${cx}px, ${cy}px, 0)`;
           cursorVisible = true;
-          cursorEl.classList.remove("is-hidden");
         }
+        pointerTarget = e.target as Element;
         wakeMainLoop();
-        // Only walk DOM when target element actually changes!
-        if (e.target !== lastPointerTarget) {
-          lastPointerTarget = e.target;
-          const target = e.target as HTMLElement | null;
-          const overEditable = Boolean(target?.closest("input, textarea, [contenteditable='true']"));
-          cursorEl.classList.toggle("is-hidden", overEditable);
-          if (overEditable) return;
-          if (
-            target?.closest(
-              "button, a, .toc-entry"
-            ) &&
-            !target.closest(".hanger")
-          ) {
-            setCursorState("btn");
-          } else if (activeModal && !target?.closest(".hanger")) {
-            setCursorState("default");
-          }
-        }
       },
       { passive: true }
     );
 
     document.addEventListener("pointerleave", () => {
       cursorVisible = false;
+      lastPointerTarget = null;
       cursorEl.classList.add("is-hidden");
     });
   }
@@ -323,6 +304,18 @@ function initStudio(): void {
     // 2) Magnetic cursor (only writes style when delta > 0.2px)
     let cursorMoving = false;
     if (cursorActive && cursorVisible && cursorEl) {
+      // Apply only the most recent hover state, even with high-rate mice.
+      if (pointerTarget && pointerTarget !== lastPointerTarget) {
+        const first = !lastPointerTarget;
+        lastPointerTarget = pointerTarget;
+        const editable = pointerTarget.closest("input, textarea, [contenteditable='true']");
+        cursorEl.classList.toggle("is-hidden", Boolean(editable));
+        if (!editable && !pointerTarget.closest(".hanger")) {
+          if (pointerTarget.closest("button, a, .toc-entry")) setCursorState("btn");
+          else if (activeModal) setCursorState("default");
+        }
+        if (first) cursorEl.style.transform = `translate3d(${cx}px, ${cy}px, 0)`;
+      }
       const dx = mx - cx;
       const dy = my - cy;
       if (dx * dx + dy * dy > 0.04) {

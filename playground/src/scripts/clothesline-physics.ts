@@ -6,7 +6,7 @@
  *   in a single lightweight <canvas> pass (< 0.4ms/frame).
  * - Zero getBoundingClientRect() during pointermove (eliminates layout thrashing).
  */
-import { dprCap, lowPower } from "./quality";
+import { dprCap } from "./quality";
 import type { StudioSound } from "./studio-sound";
 
 interface RopeNode {
@@ -160,7 +160,7 @@ export class ClotheslineEngine {
     this.finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
     this.syncTheme();
 
-    this.motes = Array.from({ length: lowPower ? 10 : 18 }, () => ({
+    this.motes = Array.from({ length: 18 }, () => ({
       x: Math.random(),
       y: Math.random(),
       r: Math.random() * 1.8 + 0.7,
@@ -435,7 +435,7 @@ export class ClotheslineEngine {
 
   /** Pre-allocate 28px stationery dot grid on fine-pointer desktop and bake static offscreen buffer */
   private rebuildDotGrid(): void {
-    const enable = this.finePointer && !this.reducedMotion && !this.isMobile && !lowPower;
+    const enable = this.finePointer && !this.reducedMotion && !this.isMobile;
     this.springDotsActive = enable;
     this.activeDots = [];
     this.dotRipples = [];
@@ -1151,8 +1151,7 @@ export class ClotheslineEngine {
     ctx.clearRect(0, 0, w, h);
 
     // 0. Interactive spring stationery dot-matrix.
-    // The resting grid lives in the CSS `.studio-dotgrid` layer, so the canvas
-    // only paints the small set of displaced accent dots: no full-screen blit.
+    // Only paint the dots displaced by the pointer.
     if (this.springDotsActive && this.activeDots.length > 0) {
       const accentRgb = this.isDark ? "229, 106, 82" : "200, 75, 49";
       for (let a = 0; a < this.activeDots.length; a++) {
