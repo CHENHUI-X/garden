@@ -1361,7 +1361,7 @@ html.dark .book-edge-right {
   width: 50%;
   transform-origin: left center;
   transform-style: preserve-3d;
-  z-index: 18;
+  z-index: 20;
   pointer-events: none;
   will-change: transform;
 }
@@ -1463,10 +1463,11 @@ html.dark .flip-curl-sheen {
 /* ============================================================================
    Real Diagonal Corner-Peel Paper Curl Engine (Apple Books / StPageFlip craft)
    ============================================================================ */
+/* Keep the layers in the book's stacking context. The spine (19) shades
+   the flat page (17), but must stay behind the raised flap and cover (20). */
 .curl-stage {
   position: absolute;
   inset: 0;
-  z-index: 18;
   pointer-events: none;
   overflow: visible;
 }
@@ -1485,52 +1486,39 @@ html.dark .flip-curl-sheen {
 
 .curl-under-shadow {
   overflow: hidden;
-  z-index: 1;
+  z-index: 16;
 }
 
 .curl-under-shadow-band {
+  --shadow-direction: 90deg;
   position: absolute;
   bottom: 0;
   left: 0;
   width: 104px;
   transform-origin: left bottom;
   background: linear-gradient(
-    90deg,
-    rgba(16, 12, 8, 0.34) 0%,
-    rgba(16, 12, 8, 0.16) 24%,
-    rgba(16, 12, 8, 0.05) 56%,
+    var(--shadow-direction),
+    rgba(27, 19, 10, 0.65) 0%,
+    rgba(27, 19, 10, 0.38) 4%,
+    rgba(27, 19, 10, 0.18) 20%,
+    rgba(27, 19, 10, 0.05) 56%,
     transparent 100%
   );
   will-change: transform, opacity;
 }
 
 .curl-stage.is-mirror .curl-under-shadow-band {
+  --shadow-direction: 270deg;
   left: auto;
   right: 0;
   transform-origin: right bottom;
-  background: linear-gradient(
-    270deg,
-    rgba(16, 12, 8, 0.34) 0%,
-    rgba(16, 12, 8, 0.16) 24%,
-    rgba(16, 12, 8, 0.05) 56%,
-    transparent 100%
-  );
 }
 
 html.dark .curl-under-shadow-band {
   background: linear-gradient(
-    90deg,
-    rgba(0, 0, 0, 0.56) 0%,
-    rgba(0, 0, 0, 0.26) 28%,
-    rgba(0, 0, 0, 0.08) 60%,
-    transparent 100%
-  );
-}
-
-html.dark .curl-stage.is-mirror .curl-under-shadow-band {
-  background: linear-gradient(
-    270deg,
-    rgba(0, 0, 0, 0.56) 0%,
+    var(--shadow-direction),
+    rgba(0, 0, 0, 0.86) 0%,
+    rgba(0, 0, 0, 0.56) 5%,
     rgba(0, 0, 0, 0.26) 28%,
     rgba(0, 0, 0, 0.08) 60%,
     transparent 100%
@@ -1539,7 +1527,7 @@ html.dark .curl-stage.is-mirror .curl-under-shadow-band {
 
 .curl-front-clip {
   overflow: hidden;
-  z-index: 2;
+  z-index: 17;
   background: var(--sheet);
   border-radius: 0 4px 4px 0;
   box-shadow: inset 18px 0 30px -18px var(--book-spine-shadow);
@@ -1581,7 +1569,7 @@ html.dark .curl-stage.is-mirror .curl-under-shadow-band {
 
 .curl-back-wrap {
   overflow: visible;
-  z-index: 4;
+  z-index: 20;
 }
 
 /* Pure-GPU contour-matched floating shadow behind the curled paper flap (zero offscreen Gaussian blur) */
@@ -1694,6 +1682,7 @@ html.dark .curl-flap-shadow-bot {
 
 /* Cylindrical paper roll lighting (bright creamy highlight crest + inner fold valley) */
 .curl-back-sheen {
+  --sheen-direction: 270deg;
   position: absolute;
   bottom: 0;
   right: 0;
@@ -1703,11 +1692,12 @@ html.dark .curl-flap-shadow-bot {
   z-index: 8;
   will-change: transform, opacity;
   background: linear-gradient(
-    270deg,
-    rgba(22, 17, 12, 0.18) 0%,
-    rgba(22, 17, 12, 0.05) 6%,
-    rgba(255, 253, 248, 0.78) 18%,
-    rgba(255, 253, 248, 0.36) 34%,
+    var(--sheen-direction),
+    rgba(38, 24, 12, 0.34) 0%,
+    rgba(255, 253, 248, 0.99) 2%,
+    rgba(255, 253, 248, 0.9) 9%,
+    rgba(255, 253, 248, 0.56) 22%,
+    rgba(255, 253, 248, 0.22) 34%,
     rgba(24, 18, 12, 0.11) 58%,
     rgba(24, 18, 12, 0.03) 82%,
     transparent 100%
@@ -1715,39 +1705,18 @@ html.dark .curl-flap-shadow-bot {
 }
 
 .curl-stage.is-mirror .curl-back-sheen {
+  --sheen-direction: 90deg;
   right: auto;
   left: 0;
   transform-origin: left bottom;
-  background: linear-gradient(
-    90deg,
-    rgba(22, 17, 12, 0.18) 0%,
-    rgba(22, 17, 12, 0.05) 6%,
-    rgba(255, 253, 248, 0.78) 18%,
-    rgba(255, 253, 248, 0.36) 34%,
-    rgba(24, 18, 12, 0.11) 58%,
-    rgba(24, 18, 12, 0.03) 82%,
-    transparent 100%
-  );
 }
 
 html.dark .curl-back-sheen {
   background: linear-gradient(
-    270deg,
-    rgba(0, 0, 0, 0.44) 0%,
-    rgba(0, 0, 0, 0.16) 6%,
-    rgba(255, 234, 200, 0.2) 19%,
-    rgba(255, 234, 200, 0.08) 36%,
-    rgba(0, 0, 0, 0.24) 60%,
-    transparent 100%
-  );
-}
-
-html.dark .curl-stage.is-mirror .curl-back-sheen {
-  background: linear-gradient(
-    90deg,
-    rgba(0, 0, 0, 0.44) 0%,
-    rgba(0, 0, 0, 0.16) 6%,
-    rgba(255, 234, 200, 0.2) 19%,
+    var(--sheen-direction),
+    rgba(0, 0, 0, 0.5) 0%,
+    rgba(255, 234, 200, 0.38) 2%,
+    rgba(255, 234, 200, 0.2) 15%,
     rgba(255, 234, 200, 0.08) 36%,
     rgba(0, 0, 0, 0.24) 60%,
     transparent 100%
