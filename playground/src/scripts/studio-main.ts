@@ -385,6 +385,8 @@ function initStudio(): void {
   const dossierCard = document.getElementById("about-dossier-card");
   if (dossierCard) {
     const tiltWrap = dossierCard.querySelector<HTMLElement>(".dossier-tilt");
+    const glows: HTMLElement[] = [];
+    let glowPosition = "";
     let curRx = 0;
     let curRy = 0;
     let tgtRx = 0;
@@ -394,6 +396,10 @@ function initStudio(): void {
 
     const stepTilt = (now: number) => {
       tiltRaf = 0;
+      if (glowPosition) {
+        for (const glow of glows) glow.style.transform = glowPosition;
+        glowPosition = "";
+      }
       const dt = Math.min(0.05, (now - lastTs) / 1000 || 0.016);
       lastTs = now;
       const k = 1 - Math.pow(0.0018, dt);
@@ -417,10 +423,16 @@ function initStudio(): void {
 
     let dossierRect: DOMRect | null = null;
     if (finePointer && !reducedMotion) {
+      for (const sheen of dossierCard.querySelectorAll(".dossier-sheen")) {
+        const glow = document.createElement("span");
+        glow.className = "dossier-glow";
+        glows.push(sheen.appendChild(glow));
+      }
       dossierCard.addEventListener(
         "pointerenter",
         () => {
           dossierRect = dossierCard.getBoundingClientRect();
+          dossierCard.classList.add("is-hovering");
         },
         { passive: true }
       );
@@ -440,9 +452,7 @@ function initStudio(): void {
           const ny = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
           tgtRx = (0.5 - ny) * 11;
           tgtRy = (nx - 0.5) * 13;
-          dossierCard.style.setProperty("--px", `${(nx * 100).toFixed(1)}%`);
-          dossierCard.style.setProperty("--py", `${(ny * 100).toFixed(1)}%`);
-          dossierCard.classList.add("is-hovering");
+          glowPosition = `translate3d(${nx * r.width}px, ${ny * r.height}px, 0)`;
           wakeTilt();
         },
         { passive: true }
