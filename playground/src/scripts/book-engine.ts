@@ -86,6 +86,7 @@ export class BookEngine {
   private preloadedImageSrcs = new Set<string>();
   private closeLightbox: (() => void) | null = null;
   private idleRebuildTimer = 0;
+  private openFontRebuildTimer = 0;
 
   private static readonly EDITORIAL_REACTIONS = [
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Ccircle cx='12' cy='12' r='11' fill='%23f7ece8' stroke='%23c84b31' stroke-width='1.1'/%3E%3Cpath d='M12 16.8s-4.7-2.9-4.7-6.3a2.7 2.7 0 0 1 4.7-1.8 2.7 2.7 0 0 1 4.7 1.8c0 3.4-4.7 6.3-4.7 6.3z' fill='%23c84b31'/%3E%3C/svg%3E",
@@ -158,7 +159,24 @@ export class BookEngine {
     this.loadSourceData();
     this.bindControls();
     document.fonts.addEventListener("loadingdone", () => {
-      this.scheduleIdleRebuild();
+      if (this.modal.classList.contains("is-open")) {
+        // A deferred rounded face can finish after a deep-linked book opens.
+        // Re-paginate once fonts settle so the visible spread matches the sandbox.
+        window.clearTimeout(this.openFontRebuildTimer);
+        const run = () => {
+          if (!this.modal.classList.contains("is-open")) return;
+          // A page turn snapshots the current spread only when it lands; waiting for
+          // it avoids cancelling the flip and stranding the reader on the old spread.
+          if (this.isTurning || this.dragDir !== 0 || this.dragActive) {
+            this.openFontRebuildTimer = window.setTimeout(run, 120);
+            return;
+          }
+          void this.rebuild(true);
+        };
+        this.openFontRebuildTimer = window.setTimeout(run, 80);
+      } else {
+        this.scheduleIdleRebuild();
+      }
     });
   }
 
@@ -815,7 +833,7 @@ export class BookEngine {
                 <!-- Distant village rooftop lines -->
                 <path d="M158 134 L172 122 L186 134 M162 134 L162 146 M182 134 L182 146" fill="none" stroke="var(--ink)" stroke-width="1.2" opacity="0.55"/>
                 <rect x="192" y="24" width="22" height="22" rx="2" fill="none" stroke="var(--accent)" stroke-width="1.2"/>
-                <text x="203" y="39" text-anchor="middle" fill="var(--accent)" font-size="11" font-family="serif">序</text>
+                <text x="203" y="39" text-anchor="middle" fill="var(--accent)" font-size="11" font-family="'LXGW 975 Yuan SC', 'Yuanti SC', 'Songti SC', serif">序</text>
               </g>
             </svg>
           </div>

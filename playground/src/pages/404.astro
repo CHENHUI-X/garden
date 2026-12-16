@@ -1,5 +1,9 @@
 ---
 // Standalone lightweight 404 page (zero studio bundle / stylesheet payload)
+import font400Url from "../assets/fonts/lxgw-975-yuan-404-400.woff2?url";
+import font700Url from "../assets/fonts/lxgw-975-yuan-404-700.woff2?url";
+
+const fontCss = `@font-face{font-family:"LXGW 975 Yuan SC";src:url("${font400Url}") format("woff2");font-weight:400;font-style:normal;font-display:swap}@font-face{font-family:"LXGW 975 Yuan SC";src:url("${font700Url}") format("woff2");font-weight:700;font-style:normal;font-display:swap}`;
 ---
 
 <!doctype html>
@@ -9,12 +13,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>404 · 页面走失 · CHENHUI · 随想</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Newsreader:wght@400&family=Noto+Serif+SC:wght@400;600&display=swap"
-    />
+    <style is:inline set:html={fontCss}></style>
     <script is:inline>
       (function () {
         try {
@@ -57,8 +56,9 @@
         --rule: rgba(22, 21, 19, 0.14);
         --shadow-soft: 0 22px 48px -22px rgba(24, 19, 13, 0.28);
         --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-        --font-serif: "Newsreader", "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
-        --font-sans: "Inter Tight", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+        --font-round: "LXGW 975 Yuan SC", "Yuanti SC", "YouYuan", ui-rounded, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        --font-serif: var(--font-round);
+        --font-sans: var(--font-round);
       }
 
       html.dark {

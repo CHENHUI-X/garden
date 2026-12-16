@@ -1,3 +1,21 @@
+/* 霞鹜 975 圆体（LXGW 975 Yuan, OFL-1.1）
+   自托管子集：覆盖站内现有中文与拉丁字符，避免第三方字体 CDN 与整包字体体积。 */
+@font-face {
+  font-family: "LXGW 975 Yuan SC";
+  src: url("../assets/fonts/lxgw-975-yuan-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "LXGW 975 Yuan SC";
+  src: url("../assets/fonts/lxgw-975-yuan-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* ============================================================================
    CHENHUI — Tactile Clothesline & 3D Hardcover Book Studio
    Design foundation adapted from MotionSites Shelf Hero + Bookshop craft.
@@ -42,9 +60,10 @@
   --press-release: 380ms cubic-bezier(0.23, 0.86, 0.32, 1.16);
   --ease-sheet: cubic-bezier(0.76, 0, 0.18, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --font-serif: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
-  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
-  --font-hand: "Kaiti SC", "STKaiti", cursive;
+  --font-round: "LXGW 975 Yuan SC", "Yuanti SC", "YouYuan", ui-rounded, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-serif: var(--font-round);
+  --font-sans: var(--font-round);
+  --font-hand: var(--font-round);
   --sun-shaft: rgba(255, 249, 234, 0.64);
   --sun-orb: #f3c486;
   --cool-orb: #89a5bd;
@@ -2717,4 +2736,71 @@ html:not(.dark) .polaroid-stamp {
   background: rgba(22, 21, 19, 0.72);
   border-radius: 2px;
   box-shadow: 0 0 0 3px rgba(22, 21, 19, 0.72);
+}
+
+/* Keep the home vinyl play target at 44px on touch without changing its visual size. */
+@media (pointer: coarse) {
+  .hang-vinyl-play.hang-vinyl-play {
+    --vinyl-play-size: 28px;
+    --vinyl-play-hit: 44px;
+    position: relative;
+    width: var(--vinyl-play-hit);
+    height: var(--vinyl-play-hit);
+    margin-left: calc(var(--vinyl-play-size) - var(--vinyl-play-hit));
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .hang-vinyl-play.hang-vinyl-play::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 0 auto;
+    width: var(--vinyl-play-size);
+    height: var(--vinyl-play-size);
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 4px 12px rgba(200, 75, 49, 0.55);
+    transition: scale 0.22s var(--ease-spring);
+  }
+
+  .hang-vinyl-play.hang-vinyl-play svg {
+    position: relative;
+    z-index: 1;
+    translate: calc((var(--vinyl-play-hit) - var(--vinyl-play-size)) / 2)
+      calc((var(--vinyl-play-hit) - var(--vinyl-play-size)) / 2);
+    transition: scale 0.22s var(--ease-spring);
+  }
+
+  .hang-vinyl-play.hang-vinyl-play:is(:hover, :active) {
+    transform: none;
+  }
+
+  .hang-vinyl-play.hang-vinyl-play:hover::before,
+  .hang-vinyl-play.hang-vinyl-play:hover svg {
+    scale: 1.12;
+  }
+
+  .hang-vinyl-play.hang-vinyl-play:active::before,
+  .hang-vinyl-play.hang-vinyl-play:active svg {
+    scale: 0.94;
+  }
+}
+
+@media (pointer: coarse) and (min-width: 521px) and (max-width: 900px) {
+  .hang-vinyl-play.hang-vinyl-play {
+    --vinyl-play-hit: 56px;
+  }
+}
+
+@media (pointer: coarse) and (max-width: 767px) {
+  .hang-vinyl-play.hang-vinyl-play {
+    --vinyl-play-size: 24px;
+  }
+}
+
+@media (pointer: coarse) and (max-width: 520px) {
+  .hang-vinyl-play.hang-vinyl-play {
+    --vinyl-play-size: 20px;
+  }
 }

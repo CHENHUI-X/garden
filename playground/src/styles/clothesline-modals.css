@@ -524,6 +524,12 @@ html.dark .social-chip {
   transform: translateY(-2px);
 }
 
+@media (pointer: coarse) {
+  .social-chip {
+    min-height: 44px;
+  }
+}
+
 /* --- Murmur Corkboard Modal --- */
 .murmur-intro {
   display: flex;
@@ -1796,10 +1802,9 @@ html.dark .curl-back-sheen {
   text-transform: uppercase;
 }
 
-/* The pagination sandbox and printed pages must shape identical glyphs.
-   Avoid per-character font fallback when measuring long Chinese paragraphs. */
+/* The pagination sandbox and printed pages both inherit --font-round from :root,
+   so offline pagination and the visible pages shape identical glyphs. */
 .page-body {
-  --font-serif: system-ui;
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -2249,10 +2254,6 @@ html.dark .curl-back-sheen {
 }
 
 /* --- Frontispiece (扉页 with SVG Ink Reveal) --- */
-html.low-power :is(.frontispiece, .toc-list) {
-  --font-serif: system-ui;
-}
-
 .frontispiece {
   height: 100%;
   display: flex;
