@@ -4374,3 +4374,49 @@ html.dark .pin-waline-slot .wl-panel {
     transition-duration: 100ms;
   }
 }
+
+/* ============================================================================
+   2026-12 light-mode contrast details (deferred sheet mirrors the tokens).
+   Scoped to light; dark values and motion stay untouched.
+   ============================================================================ */
+html:not(.dark) .dossier-flip-hint {
+  opacity: 0.88;
+}
+
+html:not(.dark) .dossier-seal,
+html:not(.dark) .pin-date,
+html:not(.dark) .search-badge,
+html:not(.dark) .toc-ch-num,
+html:not(.dark) .book-waline-wrap .wl-reaction-item:hover,
+html:not(.dark) .pin-waline-slot .wl-reaction-item:hover,
+html:not(.dark) .book-waline-wrap .wl-reaction-item.active,
+html:not(.dark) .pin-waline-slot .wl-reaction-item.active,
+html:not(.dark) .book-waline-wrap .wl-reaction-item.active .wl-reaction-votes,
+html:not(.dark) .pin-waline-slot .wl-reaction-item.active .wl-reaction-votes,
+html:not(.dark) .book-waline-wrap .wl-reaction-item:hover .wl-reaction-votes,
+html:not(.dark) .pin-waline-slot .wl-reaction-item:hover .wl-reaction-votes,
+html:not(.dark) .book-waline-wrap .wl-card .wl-badge,
+html:not(.dark) .pin-waline-slot .wl-card .wl-badge {
+  color: var(--accent-ink);
+}
+
+html:not(.dark) .search-input::placeholder,
+html:not(.dark) .book-waline-wrap .wl-editor::placeholder,
+html:not(.dark) .pin-waline-slot .wl-editor::placeholder,
+html:not(.dark) .book-waline-wrap .wl-text-number,
+html:not(.dark) .pin-waline-slot .wl-text-number,
+html:not(.dark) .book-waline-wrap .wl-empty,
+html:not(.dark) .pin-waline-slot .wl-empty {
+  opacity: 0.9;
+}
+
+html:not(.dark) .book-waline-wrap .wl-reaction-item:not(:hover):not(.active) .wl-reaction-votes,
+html:not(.dark) .pin-waline-slot .wl-reaction-item:not(:hover):not(.active) .wl-reaction-votes {
+  opacity: 0.9;
+}
+
+html:not(.dark) .book-waline-wrap .wl-power,
+html:not(.dark) .pin-waline-slot .wl-power {
+  color: var(--muted);
+  opacity: 0.9;
+}

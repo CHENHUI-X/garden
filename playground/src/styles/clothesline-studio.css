@@ -9,10 +9,10 @@
   --sheet: #f6f4ef;
   --card: #fbf9f5;
   --ink: #161513;
-  --ink-soft: rgba(22, 21, 19, 0.78);
-  --muted: #68645c;
+  --ink-soft: rgba(22, 21, 19, 0.84);
+  --muted: #575147;
   --accent: #b54a38;
-  --accent-ink: #b03a23;
+  --accent-ink: #a3331e;
   --accent-soft: rgba(200, 75, 49, 0.12);
   --cobalt: #23418f;
   --cobalt-soft: rgba(35, 65, 143, 0.1);
@@ -55,7 +55,7 @@
      clothesline-modals.css later never invalidates inherited vars page-wide. */
   --waline-font-size: 13.5px;
   --waline-white: #fbf9f5;
-  --waline-light-grey: #8d867a;
+  --waline-light-grey: #575147;
   --waline-dark-grey: #57524a;
   --waline-theme-color: #b54a38;
   --waline-active-color: #a73a24;
@@ -523,7 +523,7 @@ html.dark .box {
 
 .portal-btn {
   border-color: rgba(22, 21, 19, 0.24);
-  background: linear-gradient(135deg, rgba(22, 21, 19, 0.04), rgba(200, 75, 49, 0.06));
+  background: linear-gradient(135deg, rgba(22, 21, 19, 0.04), rgba(200, 75, 49, 0.06)), var(--card);
   color: var(--ink);
   gap: 5px;
   padding: 0 11px 0 9px;
@@ -843,6 +843,11 @@ html.dark .portal-btn:hover {
   border-radius: 1px;
   box-shadow: 0 3px 8px rgba(200, 75, 49, 0.28);
 }
+
+html:not(.dark) .polaroid-tape {
+  background: var(--accent-ink);
+}
+
 
 /* --- Artifact 2: Centerpiece 3D Hardcover Book (Journal) --- */
 .art-book-wrap {
@@ -2558,9 +2563,10 @@ html.dark .gesture-hint {
   color: var(--accent-ink);
 }
 
-/* The pressed pill sits on the paper top bar; a lighter tint keeps accent-ink >= 4.5:1. */
+/* The pressed pill sits on the paper top bar; a lighter tint layered over the
+   opaque card keeps accent-ink >= 4.5:1 even over bright blossoms. */
 html:not(.dark) .ctrl-btn[aria-pressed="true"] {
-  background: rgba(200, 75, 49, 0.08);
+  background: linear-gradient(rgba(200, 75, 49, 0.08), rgba(200, 75, 49, 0.08)), var(--card);
 }
 
 .hang-tag {
@@ -2690,4 +2696,25 @@ html:not(.dark) .ctrl-btn[aria-pressed="true"] {
 }
 @media (prefers-reduced-motion: reduce) {
   .hanger-inner, .clothespin, .hang-tag { transition: none; }
+}
+
+/* ============================================================================
+   2026-12 light-mode contrast details
+   Scoped to light; keeps dark values, layout, shadows and motion as-is.
+   ============================================================================ */
+html:not(.dark) .gesture-hint.quiet {
+  opacity: 0.88;
+}
+
+html:not(.dark) .memo-date,
+html:not(.dark) .postcard-stamp {
+  color: var(--accent-ink);
+}
+
+/* The tiny '99 · BJ' stamp sits on the illustrated avatar; give it a real scrim
+   instead of relying on a text-shadow that disappears over pale pixels. */
+html:not(.dark) .polaroid-stamp {
+  background: rgba(22, 21, 19, 0.72);
+  border-radius: 2px;
+  box-shadow: 0 0 0 3px rgba(22, 21, 19, 0.72);
 }
