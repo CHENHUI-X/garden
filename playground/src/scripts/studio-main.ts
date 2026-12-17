@@ -45,13 +45,31 @@ function initGaze(root: HTMLElement): void {
     .catch(() => {});
 }
 
-function setGazePaused(root: HTMLElement, paused: boolean): void {
-  gazeModule?.setGazeAvatarsPaused(root, paused);
+function setGazePaused(root: HTMLElement | null, paused: boolean): void {
+  if (root) gazeModule?.setGazeAvatarsPaused(root, paused);
 }
 
 const ensureVinylCss = lazyStylesheet("studio-vinyl-css", vinylHifiCssUrl);
 const loadModalsCss = lazyStylesheet("studio-modals-css", modalsCssUrl);
 let modalsCssReady = false;
+const LOAD_TIMEOUT_MS = 9000;
+
+/** Reject a hung network request instead of leaving the entry point silent forever. */
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(`${label} timeout`)), ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
 
 function initStudio(): void {
   const stage = document.getElementById("clothesline-stage");
@@ -146,65 +164,137 @@ function initStudio(): void {
   let vinylPromise: Promise<VinylPlayerEngine | null> | null = null;
 
   const ensureBook = (): Promise<BookEngine | null> => {
+    if (bookInst) return Promise.resolve(bookInst);
     if (!bookPromise) {
       // Pagination reads computed page dimensions, including when it runs during idle.
-      bookPromise = Promise.all([loadModalsCss(), import("./book-engine")]).then(
-        async ([styled, { BookEngine }]) => {
-          if (!styled) {
-            bookPromise = null;
-            return null;
-          }
+      bookPromise = (async () => {
+        try {
+          const [styled, { BookEngine }] = await Promise.all([
+            withTimeout(loadModalsCss(), LOAD_TIMEOUT_MS, "modals stylesheet"),
+            withTimeout(import("./book-engine"), LOAD_TIMEOUT_MS, "book engine"),
+          ]);
+          if (!styled) throw new Error("modals stylesheet unavailable");
           const engine = new BookEngine(bookModal, sound);
-          await engine.rebuild(false);
+          await withTimeout(engine.rebuild(false), LOAD_TIMEOUT_MS, "book pagination");
           // The opening animation and its audio get their own browser task.
           await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
           bookInst = engine;
           return engine;
-        },
-        () => {
+        } catch (error) {
+          // Never cache a rejected promise: the next tap should retry cleanly.
           bookPromise = null;
-          return null;
+          throw error;
         }
-      );
+      })();
     }
     return bookPromise;
   };
 
   const ensureVinyl = (): Promise<VinylPlayerEngine | null> => {
     if (!vinylModal) return Promise.resolve(null);
+    if (vinylInst) return Promise.resolve(vinylInst);
     if (!vinylPromise) {
-      vinylPromise = Promise.all([ensureVinylCss(), import("./vinyl-player")]).then(
-        ([styled, { VinylPlayerEngine }]) => {
-          if (!styled) {
-            vinylPromise = null;
-            return null;
-          }
+      vinylPromise = (async () => {
+        try {
+          const [styled, { VinylPlayerEngine }] = await Promise.all([
+            withTimeout(ensureVinylCss(), LOAD_TIMEOUT_MS, "vinyl stylesheet"),
+            withTimeout(import("./vinyl-player"), LOAD_TIMEOUT_MS, "vinyl engine"),
+          ]);
+          if (!styled) throw new Error("vinyl stylesheet unavailable");
           vinylInst = new VinylPlayerEngine(vinylModal, sound);
           return vinylInst;
-        },
-        () => {
+        } catch (error) {
           vinylPromise = null;
-          return null;
+          throw error;
         }
-      );
+      })();
     }
     return vinylPromise;
   };
 
   document.querySelector<HTMLButtonElement>("[data-mini-toggle]")?.addEventListener("click", async (e) => {
     e.stopPropagation();
-    const v = await ensureVinyl();
-    v?.togglePlay();
+    try {
+      const v = await ensureVinyl();
+      v?.togglePlay();
+    } catch {
+      setLoadStatus("唱片机加载失败，请再点一次重试", 4000);
+    }
   });
 
   let activeModal: HTMLElement | null = null;
+  let closingModal: HTMLElement | null = null;
   let returnToModalKey: string | null = null;
   let lastTriggerEl: HTMLElement | null = null;
   let lastFocusEl: HTMLElement | null = null;
   let nestedFocusEl: HTMLElement | null = null;
-  let modalAnimating = false;
+  let activeAnim: Animation | null = null;
+  let modalToken = 0;
   const loadStatus = document.getElementById("studio-load-status")!;
-  let loadStatusTimer = 0;
+  let loadStatusClearTimer = 0;
+  let pendingLoad: {
+    key: string;
+    sourceEl: HTMLElement | null;
+    slug?: string;
+    token: number;
+    showTimer: number;
+  } | null = null;
+  let loadSeq = 0;
+
+  const setLoadStatus = (text: string, clearAfter = 0): void => {
+    window.clearTimeout(loadStatusClearTimer);
+    loadStatus.textContent = text;
+    if (clearAfter > 0) {
+      loadStatusClearTimer = window.setTimeout(() => {
+        if (loadStatus.textContent === text) loadStatus.textContent = "";
+      }, clearAfter);
+    }
+  };
+
+  const cancelPendingLoad = (): void => {
+    if (!pendingLoad) return;
+    window.clearTimeout(pendingLoad.showTimer);
+    pendingLoad = null;
+    setLoadStatus("");
+  };
+
+  const stopModalAnim = (): void => {
+    if (!activeAnim) return;
+    const anim = activeAnim;
+    activeAnim = null;
+    anim.onfinish = null;
+    anim.oncancel = null;
+    try {
+      anim.cancel();
+    } catch {
+      // already finished or cancelled
+    }
+  };
+
+  const readVisual = (el: HTMLElement): { opacity: number; transform: string } => {
+    const cs = getComputedStyle(el);
+    return {
+      opacity: Number.parseFloat(cs.opacity) || 0,
+      transform: cs.transform && cs.transform !== "none" ? cs.transform : "translate3d(0, 0, 0) scale(1)",
+    };
+  };
+
+  // Shared FLIP origin: expand from / collapse toward a trigger element's center.
+  const flipOrigin = (el: HTMLElement | null, defTy: number): { tx: number; ty: number; scale: number } => {
+    if (el?.isConnected) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        return {
+          tx: (r.left + r.width * 0.5 - vw * 0.5) * 0.42,
+          ty: (r.top + r.height * 0.5 - vh * 0.5) * 0.42,
+          scale: Math.max(0.28, Math.min(0.62, r.width / vw)),
+        };
+      }
+    }
+    return { tx: 0, ty: defTy, scale: 0.94 };
+  };
 
   // Background regions are made inert while a dialog is open so Tab / screen
   // readers cannot wander behind the modal.
@@ -295,11 +385,10 @@ function initStudio(): void {
     }
 
     // 1) Clothesline physics + dust + canvas (automatically pauses when modal open).
-    // Low-memory devices step at 60Hz; the rope swing is slow enough that this is invisible.
-    if (!activeModal && (!lowPower || now - lastTickTs >= 16)) {
-      const tickDt = lowPower
-        ? Math.min(0.032, (now - (lastTickTs || now - 16)) / 1000 || 0.016)
-        : dt;
+    // Physics is fixed at 60Hz, so every tier steps at 60Hz: 120Hz/144Hz displays
+    // redraw every 2nd/3rd frame with the elapsed dt, cutting canvas work ~90%.
+    if (!activeModal && now - lastTickTs >= 15) {
+      const tickDt = Math.min(0.032, (now - (lastTickTs || now - 16)) / 1000 || 0.016);
       lastTickTs = now;
       clothesline.tick(tickDt, now, idleMode);
     }
@@ -372,6 +461,22 @@ function initStudio(): void {
     friends: document.getElementById("modal-friends"),
     search: document.getElementById("modal-search"),
     vinyl: vinylModal,
+  };
+
+  const modalKeyOf = (el: HTMLElement | null): string | null => {
+    if (!el) return null;
+    for (const [key, modal] of Object.entries(modalMap)) {
+      if (modal === el) return key;
+    }
+    return null;
+  };
+
+  const syncModalTriggers = (key: string | null, open: boolean): void => {
+    const modal = key ? modalMap[key] : null;
+    if (!modal) return;
+    document.querySelectorAll<HTMLElement>(`[aria-controls="${modal.id}"]`).forEach((el) => {
+      el.setAttribute("aria-expanded", String(open));
+    });
   };
 
   function runCountUp(container: HTMLElement): void {
@@ -485,90 +590,154 @@ function initStudio(): void {
     });
   }
 
-  function openModal(key: string, sourceEl?: HTMLElement | null, slug?: string): void {
-    const modal = modalMap[key];
-    if (!modal || modalAnimating) return;
-    window.clearTimeout(loadStatusTimer);
-    loadStatus.textContent = "";
-    const needsBook = key === "book" && !bookInst;
-    const needsVinyl = key === "vinyl" && !vinylInst;
-    if (!modalsCssReady || needsBook || needsVinyl) {
-      modalAnimating = true;
-      loadStatusTimer = window.setTimeout(() => {
-        loadStatus.textContent = "正在加载…";
-      }, 400);
-      const engine = needsBook ? ensureBook() : needsVinyl ? ensureVinyl() : true;
-      void Promise.all([loadModalsCss(), engine]).then(([styled, ready]) => {
-        window.clearTimeout(loadStatusTimer);
-        modalAnimating = false;
-        modalsCssReady = styled;
-        if (styled && ready) {
-          openModal(key, sourceEl, slug);
-        } else {
-          loadStatus.textContent = "加载失败，点一下入口重试";
-          loadStatusTimer = window.setTimeout(() => { loadStatus.textContent = ""; }, 4000);
-        }
-      });
+  function startPendingLoad(key: string, sourceEl?: HTMLElement | null, slug?: string): void {
+    // A second tap on the same entry shares the in-flight load; a different
+    // entry supersedes the previous pending request instead of being dropped.
+    if (pendingLoad && pendingLoad.key === key) {
+      setLoadStatus("正在加载…");
       return;
     }
-    // Capture the origin before inert, visibility and content changes invalidate layout.
-    let fromTx = 0;
-    let fromTy = 28;
-    let fromScale = 0.94;
-    if (!reducedMotion && sourceEl) {
-      const r = sourceEl.getBoundingClientRect();
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      fromTx = (r.left + r.width * 0.5 - vw * 0.5) * 0.42;
-      fromTy = (r.top + r.height * 0.5 - vh * 0.5) * 0.42;
-      fromScale = Math.max(0.28, Math.min(0.62, r.width / vw));
+    cancelPendingLoad();
+    const token = ++loadSeq;
+    const entry = {
+      key,
+      sourceEl: sourceEl ?? null,
+      slug,
+      token,
+      showTimer: 0,
+    };
+    pendingLoad = entry;
+    entry.showTimer = window.setTimeout(() => {
+      if (pendingLoad === entry) setLoadStatus("正在加载…");
+    }, 220);
+    setLoadStatus("");
+    const engine = key === "book" ? ensureBook() : key === "vinyl" ? ensureVinyl() : Promise.resolve(true);
+    void Promise.all([loadModalsCss(), engine]).then(
+      ([styled, ready]) => {
+        if (pendingLoad !== entry) return;
+        window.clearTimeout(entry.showTimer);
+        pendingLoad = null;
+        modalsCssReady = modalsCssReady || Boolean(styled);
+        if (styled && ready) {
+          setLoadStatus("");
+          openModal(key, entry.sourceEl, entry.slug);
+        } else {
+          setLoadStatus("加载失败，点一下入口重试", 4500);
+        }
+      },
+      () => {
+        if (pendingLoad !== entry) return;
+        window.clearTimeout(entry.showTimer);
+        pendingLoad = null;
+        setLoadStatus("加载失败，点一下入口重试", 4500);
+      }
+    );
+  }
+
+  function finalizeClose(modal: HTMLElement, mode: "top" | "nested" | "abort"): void {
+    if (closingModal === modal) closingModal = null;
+    modal.classList.remove("is-open", "is-opening");
+    modal.setAttribute("aria-hidden", "true");
+    modal.inert = false;
+    if (mode === "abort") return;
+    if (mode === "top") {
+      returnToModalKey = null;
+      if (window.location.search) {
+        try {
+          window.history.replaceState(null, "", "/");
+        } catch {
+          // ignore
+        }
+      }
+      return;
     }
+    const parentKey = returnToModalKey;
+    const parent = parentKey ? modalMap[parentKey] : null;
+    returnToModalKey = null;
+    if (parent && parent !== modal) {
+      parent.classList.add("is-open");
+      parent.setAttribute("aria-hidden", "false");
+      activeModal = parent;
+      syncModalTriggers(parentKey, true);
+      if (parent === modalMap.about) setGazePaused(parent, false);
+      vinylInst?.syncMiniDockVisibility();
+      const target = isVisibleEl(nestedFocusEl) ? nestedFocusEl : (getFocusables(parent)[0] ?? null);
+      target?.focus({ preventScroll: true });
+      return;
+    }
+    // Parent vanished while the child was open: fall back to a clean homepage state.
+    setBackgroundInert(false);
+    clothesline.setPaused(false);
+    setGazePaused(stage, false);
+    clothesline.sendBreezeWave(0.5);
+    wakeMainLoop();
+    vinylInst?.syncMiniDockVisibility();
+    if (isVisibleEl(lastFocusEl)) lastFocusEl.focus({ preventScroll: true });
+  }
+
+  function performOpen(key: string, modal: HTMLElement, sourceEl?: HTMLElement | null, slug?: string): void {
+    if (activeModal === modal) {
+      if (key === "book" && slug) bookInst?.openChapterBySlug(slug);
+      return;
+    }
+    setLoadStatus("");
+
+    const resumed = closingModal === modal;
+    const prevClosing = closingModal && closingModal !== modal ? closingModal : null;
+    const visual = resumed ? readVisual(modal) : null;
+    const token = ++modalToken;
+    stopModalAnim();
+    if (prevClosing) finalizeClose(prevClosing, "abort");
+
+    const wasOpen = Boolean(activeModal);
+    const hadParent = Boolean(prevClosing) && !resumed && Boolean(returnToModalKey);
 
     // Remember where focus came from so closing the dialog can restore it.
     const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (!activeModal) {
-      const fromActive = activeEl && activeEl !== document.body ? focusTarget(activeEl) : null;
-      lastFocusEl = fromActive ?? focusTarget(sourceEl ?? null);
-      nestedFocusEl = null;
-    } else if (activeModal !== modal) {
-      if (activeEl && activeEl !== document.body) nestedFocusEl = activeEl;
+    if (!wasOpen && !resumed) {
+      if (!hadParent) {
+        const fromActive = activeEl && activeEl !== document.body ? focusTarget(activeEl) : null;
+        lastFocusEl = fromActive ?? focusTarget(sourceEl ?? null);
+        nestedFocusEl = null;
+      }
+    } else if (wasOpen && activeEl && activeEl !== document.body) {
+      nestedFocusEl = activeEl;
     }
 
-    if (activeModal && activeModal !== modal) {
-      if (activeModal === modalMap.about) {
-        setGazePaused(activeModal, true);
-      } else if (activeModal === bookModal) {
+    if (wasOpen && activeModal) {
+      const prev = activeModal;
+      const prevKey = modalKeyOf(prev);
+      if (prev === modalMap.about) {
+        setGazePaused(prev, true);
+      } else if (prev === bookModal) {
         bookInst?.cancelActiveTurn();
       }
-      // Remember if vinyl turntable was opened from inside the Book so closing returns to the Book!
-      if (key === "vinyl" && activeModal === bookModal) {
-        returnToModalKey = "book";
-      } else {
-        returnToModalKey = null;
-      }
-      activeModal.classList.remove("is-open");
-      if (
-        document.activeElement instanceof HTMLElement &&
-        activeModal.contains(document.activeElement)
-      ) {
+      // Remember the parent dialog so closing the nested one returns to it.
+      returnToModalKey = prevKey;
+      activeModal = null;
+      if (prevKey) syncModalTriggers(prevKey, false);
+      prev.classList.remove("is-open", "is-opening");
+      if (document.activeElement instanceof HTMLElement && prev.contains(document.activeElement)) {
         document.activeElement.blur();
       }
-      activeModal.setAttribute("aria-hidden", "true");
-    } else if (key !== "vinyl") {
+      prev.setAttribute("aria-hidden", "true");
+    } else if (!resumed && !hadParent) {
       returnToModalKey = null;
     }
 
-    modalAnimating = true;
+    closingModal = null;
     activeModal = modal;
-    lastTriggerEl = sourceEl || null;
+    modal.inert = false;
+    if (!wasOpen && !resumed) lastTriggerEl = sourceEl || null;
+    syncModalTriggers(key, true);
     clothesline.setPaused(true);
     setGazePaused(stage, true);
     setCursorState("default");
-    sound.sheetSlide(true);
+    if (!resumed) sound.sheetSlide(true);
 
     // The FLIP starts at zero opacity. Shape the first rows now and the
     // remaining rows on the next frame, before the sheet is fully visible.
-    if (!reducedMotion && modal.classList.contains("sheet-modal")) {
+    if (!reducedMotion && modal.classList.contains("sheet-modal") && !resumed) {
       modal.classList.add("is-opening");
     }
     modal.classList.add("is-open");
@@ -584,7 +753,7 @@ function initStudio(): void {
     } else if (key === "vinyl") {
       void ensureVinyl().then((v) => {
         // Fetch may start now; the DOM render waits for the FLIP to finish.
-        v?.holdRenderFor(reducedMotion ? 0 : 480);
+        v?.holdRenderFor(reducedMotion ? 0 : 420);
         v?.ensureLoaded();
         v?.syncMiniDockVisibility();
       });
@@ -593,137 +762,166 @@ function initStudio(): void {
 
     // Let the first frame lay out the sheet once. Don't steal focus from
     // someone who has already tapped a control or tabbed into the dialog.
-    const finishLayout = () => {
-      if (activeModal === modal && !modal.contains(document.activeElement)) {
+    const finishLayout = (): void => {
+      if (token !== modalToken || activeModal !== modal) return;
+      if (!modal.contains(document.activeElement)) {
         const selector = key === "search" ? "#studio-search-input" : "[data-close-modal]";
         modal.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
       }
       // Focus reads layout, so release the remaining rows only after it.
       modal.classList.remove("is-opening");
-      if (activeModal === modal && key === "about") {
+      if (key === "about") {
         runCountUp(modal);
         if (finePointer) initGaze(modal);
         setGazePaused(modal, false);
       }
     };
-    if (reducedMotion) {
+    if (reducedMotion || resumed) {
       finishLayout();
-      modalAnimating = false;
-      return;
+    } else {
+      requestAnimationFrame(() => requestAnimationFrame(finishLayout));
     }
-    requestAnimationFrame(() => requestAnimationFrame(finishLayout));
+    if (reducedMotion) return;
 
+    const from = visual
+      ? { opacity: visual.opacity, transform: visual.transform }
+      : (() => {
+          const o = flipOrigin(sourceEl ?? null, 28);
+          return {
+            opacity: 0,
+            transform: `translate3d(${o.tx.toFixed(1)}px, ${o.ty.toFixed(1)}px, 0) scale(${o.scale.toFixed(3)})`,
+          };
+        })();
     const anim = modal.animate(
-      [
-        {
-          opacity: 0,
-          transform: `translate3d(${fromTx.toFixed(1)}px, ${fromTy.toFixed(1)}px, 0) scale(${fromScale.toFixed(3)})`,
-        },
-        {
-          opacity: 1,
-          transform: "translate3d(0, 0, 0) scale(1)",
-        },
-      ],
+      [from, { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" }],
       {
-        duration: 540,
+        duration: resumed ? 280 : 400,
         easing: "cubic-bezier(0.25, 0.68, 0.22, 1)",
         fill: "both",
       }
     );
-
+    activeAnim = anim;
     anim.onfinish = () => {
-      anim.cancel();
-      modalAnimating = false;
+      if (activeAnim !== anim) return;
+      activeAnim = null;
+      anim.onfinish = null;
+      anim.oncancel = null;
+      try {
+        anim.cancel();
+      } catch {
+        // ignore
+      }
     };
   }
 
+  function openModal(key: string, sourceEl?: HTMLElement | null, slug?: string): void {
+    const modal = modalMap[key];
+    if (!modal) return;
+    if (pendingLoad && pendingLoad.key === key) return;
+    const needsBook = key === "book" && !bookInst;
+    const needsVinyl = key === "vinyl" && !vinylInst;
+    if (!modalsCssReady || needsBook || needsVinyl) {
+      startPendingLoad(key, sourceEl, slug);
+      return;
+    }
+    performOpen(key, modal, sourceEl, slug);
+  }
+
   function closeActiveModal(): void {
-    if (!activeModal || modalAnimating) return;
+    if (pendingLoad) {
+      // Esc during a cold load cancels it cleanly instead of being swallowed.
+      cancelPendingLoad();
+      return;
+    }
+    if (!activeModal) return;
     const modal = activeModal;
-    modalAnimating = true;
+    const isNested = Boolean(
+      returnToModalKey && modalMap[returnToModalKey] && modalMap[returnToModalKey] !== modal
+    );
+    // Read the live visual state first so an interrupted open/close continues
+    // from where it is instead of snapping.
+    const visual = activeAnim ? readVisual(modal) : null;
+    const token = ++modalToken;
+    stopModalAnim();
+    modal.classList.remove("is-opening");
+    activeModal = null;
+    closingModal = modal;
     sound.sheetSlide(false);
 
-    const finish = () => {
-      if (modal === bookModal) {
-        bookInst?.cancelActiveTurn();
-      }
-      modal.classList.remove("is-open");
-      if (
-        document.activeElement instanceof HTMLElement &&
-        modal.contains(document.activeElement)
-      ) {
-        document.activeElement.blur();
-      }
-      modal.setAttribute("aria-hidden", "true");
-      if (modal === modalMap.about) {
-        setGazePaused(modal, true);
-      }
-      activeModal = null;
-      modalAnimating = false;
+    const closingKey = modalKeyOf(modal);
+    if (closingKey) syncModalTriggers(closingKey, false);
 
-      if (modal === vinylModal && returnToModalKey === "book") {
-        returnToModalKey = null;
-        bookModal.classList.add("is-open");
-        bookModal.setAttribute("aria-hidden", "false");
-        activeModal = bookModal;
-        vinylInst?.syncMiniDockVisibility();
-        // Stay inert: the book is still open underneath.
-        const target = isVisibleEl(nestedFocusEl) ? nestedFocusEl : (getFocusables(bookModal)[0] ?? null);
-        target?.focus({ preventScroll: true });
-        return;
-      }
+    if (modal === bookModal) {
+      // Runs before inert so a book lightbox can clean up its own inert state.
+      bookInst?.cancelActiveTurn();
+    } else if (modal === modalMap.about) {
+      setGazePaused(modal, true);
+    }
+    modal.inert = true;
 
+    if (!isNested) {
+      // Release the page as soon as closing starts: clicks, Esc and tabbing
+      // work immediately, and the exit animation renders above the live page.
       setBackgroundInert(false);
       clothesline.setPaused(false);
       setGazePaused(stage, false);
       clothesline.sendBreezeWave(0.5);
       wakeMainLoop();
-      vinylInst?.syncMiniDockVisibility();
-      if (isVisibleEl(lastFocusEl)) lastFocusEl.focus({ preventScroll: true });
-      if (window.location.search) {
-        try {
-          window.history.replaceState(null, "", "/");
-        } catch {
-          // ignore
-        }
+      if (document.activeElement instanceof HTMLElement && modal.contains(document.activeElement)) {
+        document.activeElement.blur();
       }
-    };
+      if (isVisibleEl(lastFocusEl)) lastFocusEl.focus({ preventScroll: true });
+    }
+    vinylInst?.syncMiniDockVisibility();
 
     if (reducedMotion) {
-      finish();
+      finalizeClose(modal, isNested ? "nested" : "top");
       return;
     }
 
-    let toTx = 0;
-    let toTy = 24;
-    let toScale = 0.94;
-    if (lastTriggerEl) {
-      const r = lastTriggerEl.getBoundingClientRect();
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      toTx = (r.left + r.width * 0.5 - vw * 0.5) * 0.42;
-      toTy = (r.top + r.height * 0.5 - vh * 0.5) * 0.42;
-      toScale = Math.max(0.28, Math.min(0.62, r.width / vw));
-    }
-
+    const to = isNested
+      ? { tx: 0, ty: 0, scale: 0.96 }
+      : flipOrigin(lastTriggerEl, 24);
+    const from = visual ?? { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" };
     const anim = modal.animate(
       [
-        { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
+        { opacity: from.opacity, transform: from.transform },
         {
           opacity: 0,
-          transform: `translate3d(${toTx.toFixed(1)}px, ${toTy.toFixed(1)}px, 0) scale(${toScale.toFixed(3)})`,
+          transform: `translate3d(${to.tx.toFixed(1)}px, ${to.ty.toFixed(1)}px, 0) scale(${to.scale.toFixed(3)})`,
         },
       ],
       {
-        duration: 390,
+        duration: 340,
         easing: "cubic-bezier(0.36, 0.06, 0.24, 1)",
         fill: "both",
       }
     );
-
-    anim.onfinish = () => {
-      anim.cancel();
-      finish();
+    activeAnim = anim;
+    let fallbackTimer = 0;
+    const settle = (): void => {
+      if (token !== modalToken) return;
+      window.clearTimeout(fallbackTimer);
+      if (activeAnim === anim) {
+        activeAnim = null;
+        anim.onfinish = null;
+        anim.oncancel = null;
+        try {
+          anim.cancel();
+        } catch {
+          // ignore
+        }
+      }
+      finalizeClose(modal, isNested ? "nested" : "top");
+    };
+    // Deadline guard: even if WAAPI events are throttled, the dialog still settles.
+    fallbackTimer = window.setTimeout(settle, 560);
+    anim.onfinish = settle;
+    anim.oncancel = () => {
+      if (token !== modalToken) return;
+      window.clearTimeout(fallbackTimer);
+      if (activeAnim === anim) activeAnim = null;
+      finalizeClose(modal, isNested ? "nested" : "top");
     };
   }
 
@@ -737,7 +935,8 @@ function initStudio(): void {
       if (!target) return;
       sound.clipClick();
       const hanger = stage.querySelector<HTMLElement>(`.hanger[data-action="${target}"]`);
-      openModal(target, hanger || btn);
+      // Inside an open dialog, flips should originate from the tapped button, not the covered hanger.
+      openModal(target, activeModal ? btn : (hanger || btn));
     });
   });
 
@@ -769,12 +968,24 @@ function initStudio(): void {
       else openModal("search", null);
       return;
     }
-    if (e.key === "Escape" && activeModal) {
-      e.preventDefault();
-      closeActiveModal();
-      return;
+    if (e.key === "Escape") {
+      if (activeModal) {
+        e.preventDefault();
+        closeActiveModal();
+        return;
+      }
+      if (pendingLoad) {
+        e.preventDefault();
+        cancelPendingLoad();
+        return;
+      }
     }
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "t") {
+      e.preventDefault();
+      toggleTheme();
+      return;
+    }
     if (activeModal === bookModal) {
       if (e.key === "ArrowRight" || e.key === "PageDown") {
         e.preventDefault();
@@ -791,11 +1002,11 @@ function initStudio(): void {
         openModal("search", null);
       } else if (e.key.toLowerCase() === "m" || e.key === "5") {
         e.preventDefault();
-        openModal("vinyl", stage.querySelector('.hanger[data-action="vinyl"]'));
-      } else if (e.key === "1") openModal("about", stage.querySelector('.hanger[data-action="about"]'));
-      else if (e.key === "2" || e.key.toLowerCase() === "b") openModal("book", stage.querySelector('.hanger[data-action="book"]'));
-      else if (e.key === "3") openModal("murmur", stage.querySelector('.hanger[data-action="murmur"]'));
-      else if (e.key === "4") openModal("friends", stage.querySelector('.hanger[data-action="friends"]'));
+        openModal("vinyl", stage?.querySelector<HTMLElement>('.hanger[data-action="vinyl"]'));
+      } else if (e.key === "1") openModal("about", stage?.querySelector<HTMLElement>('.hanger[data-action="about"]'));
+      else if (e.key === "2" || e.key.toLowerCase() === "b") openModal("book", stage?.querySelector<HTMLElement>('.hanger[data-action="book"]'));
+      else if (e.key === "3") openModal("murmur", stage?.querySelector<HTMLElement>('.hanger[data-action="murmur"]'));
+      else if (e.key === "4") openModal("friends", stage?.querySelector<HTMLElement>('.hanger[data-action="friends"]'));
     }
   });
 
@@ -803,17 +1014,23 @@ function initStudio(): void {
   // 5. Top Bar Controls: Theme, Sound, Optional Anime BG, Live Clock
   // ==========================================================================
   const themeBtn = document.getElementById("btn-theme");
+  const themeToggles = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]"));
   const syncThemeBtn = () => {
     const isDark = document.documentElement.classList.contains("dark");
     themeBtn?.setAttribute("aria-pressed", String(isDark));
     const lbl = themeBtn?.querySelector<HTMLElement>(".ctrl-label");
     if (lbl) lbl.textContent = isDark ? "台灯" : "晴日";
+    for (const btn of themeToggles) {
+      btn.setAttribute("aria-pressed", String(isDark));
+      btn.setAttribute("aria-label", isDark ? "切换到明亮主题" : "切换到暗色主题");
+      btn.setAttribute("title", isDark ? "切换明亮主题 (T)" : "切换暗色主题 (T)");
+    }
     clothesline.syncTheme();
     vinylInst?.syncMiniDockVisibility();
   };
   syncThemeBtn();
 
-  themeBtn?.addEventListener("click", () => {
+  const toggleTheme = () => {
     const isDark = document.documentElement.classList.toggle("dark");
     try {
       localStorage.setItem("theme", isDark ? "dark" : "light");
@@ -824,7 +1041,9 @@ function initStudio(): void {
     sound.lampSwitch(isDark);
     clothesline.sendBreezeWave(0.45);
     wakeMainLoop();
-  });
+  };
+  themeBtn?.addEventListener("click", toggleTheme);
+  for (const btn of themeToggles) btn.addEventListener("click", toggleTheme);
 
   const soundBtn = document.getElementById("btn-sound");
   const syncSoundBtn = () => {
@@ -970,44 +1189,53 @@ function initStudio(): void {
   // ==========================================================================
   const murmurModal = document.getElementById("modal-murmur");
   const walineUrl = bookModal.dataset.walineServer || "";
+  const fillMurmurWaline = async (date: string, slot: HTMLElement): Promise<void> => {
+    if (!walineUrl || slot.dataset.loading) return;
+    slot.dataset.loading = "true";
+    slot.innerHTML = `<p class="pin-waline-state">评论加载中...</p>`;
+    try {
+      const mod = await loadWaline();
+      slot.innerHTML = "";
+      mod.init({
+        el: `#murmur-wl-${date}`,
+        serverURL: walineUrl,
+        path: `/murmur/${date}`,
+        lang: "zh-CN",
+        dark: "html.dark",
+        requiredMeta: ["nick", "mail"],
+        locale: {
+          placeholder: "说点什么…",
+          nick: "称呼",
+          mail: "邮箱",
+          link: "站点",
+          submit: "发送",
+          sofa: "还没有评论。",
+        },
+      });
+      slot.dataset.loaded = "true";
+    } catch {
+      slot.innerHTML = `<p class="pin-waline-state is-error">评论加载失败，请检查网络后重试。</p><button type="button" class="pin-waline-retry box lbl">重新加载评论</button>`;
+      slot.querySelector<HTMLButtonElement>(".pin-waline-retry")?.addEventListener("click", () => {
+        void fillMurmurWaline(date, slot);
+      });
+    } finally {
+      delete slot.dataset.loading;
+    }
+  };
   murmurModal?.querySelectorAll<HTMLButtonElement>("[data-murmur-cmt]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
+    btn.addEventListener("click", () => {
       const date = btn.dataset.murmurCmt || "";
       const slot = document.getElementById(`murmur-wl-${date}`);
       if (!slot) return;
       const opening = !slot.classList.contains("open");
       slot.classList.toggle("open", opening);
       btn.setAttribute("aria-expanded", String(opening));
+      const label = btn.querySelector("span");
+      if (label) label.textContent = opening ? "收起评论" : "展开评论";
       sound.clipClick();
 
       if (opening && !slot.dataset.loaded && !slot.dataset.loading && walineUrl) {
-        slot.dataset.loading = "true";
-        slot.innerHTML = `<p style="font-size:12px;color:var(--muted)">评论加载中...</p>`;
-        try {
-          const mod = await loadWaline();
-          slot.innerHTML = "";
-          mod.init({
-            el: `#murmur-wl-${date}`,
-            serverURL: walineUrl,
-            path: `/murmur/${date}`,
-            lang: "zh-CN",
-            dark: "html.dark",
-            requiredMeta: ["nick", "mail"],
-            locale: {
-              placeholder: "说点什么…",
-              nick: "称呼",
-              mail: "邮箱",
-              link: "站点",
-              submit: "发送",
-              sofa: "还没有评论。",
-            },
-          });
-          slot.dataset.loaded = "true";
-        } catch {
-          slot.innerHTML = `<p style="font-size:12px;color:var(--accent)">评论加载失败，请稍后再试。</p>`;
-        } finally {
-          delete slot.dataset.loading;
-        }
+        void fillMurmurWaline(date, slot);
       }
     });
   });
@@ -1021,6 +1249,8 @@ function initStudio(): void {
     if (!items.length) return;
     closeMurmurLightbox?.();
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const hostModal = activeModal;
+    if (hostModal) hostModal.inert = true;
     let current = ((startIndex % items.length) + items.length) % items.length;
 
     const box = document.createElement("div");
@@ -1095,8 +1325,11 @@ function initStudio(): void {
       box.remove();
       if (closeMurmurLightbox === close) closeMurmurLightbox = null;
       window.removeEventListener("keydown", onKey, true);
+      if (hostModal && activeModal === hostModal) hostModal.inert = false;
       if (previousFocus?.isConnected && previousFocus.getClientRects().length > 0) {
         previousFocus.focus({ preventScroll: true });
+      } else if (hostModal) {
+        getFocusables(hostModal)[0]?.focus({ preventScroll: true });
       }
     };
 
@@ -1187,47 +1420,77 @@ function initStudio(): void {
     text: string;
   }
 
-  let searchData: { posts: SearchPost[]; murmurs: SearchMurmur[] } = { posts: [], murmurs: [] };
+  interface PreparedPost extends SearchPost {
+    hay: { title: string; description: string; category: string; tags: string[]; text: string };
+  }
+  interface PreparedMurmur extends SearchMurmur {
+    hay: string;
+  }
+
+  let searchPosts: PreparedPost[] = [];
+  let searchMurmurs: PreparedMurmur[] = [];
   let searchReady = false;
 
   const esc = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+  let murmurLocateTimer = 0;
+  const locateMurmur = (date: string): void => {
+    const modal = modalMap.murmur;
+    if (!modal) return;
+    const note = Array.from(modal.querySelectorAll<HTMLElement>("[data-murmur-date]")).find(
+      (el) => el.dataset.murmurDate === date
+    );
+    if (!note) return;
+    modal.querySelectorAll(".pin-note.is-located").forEach((el) => el.classList.remove("is-located"));
+    note.classList.add("is-located");
+    window.clearTimeout(murmurLocateTimer);
+    // Wait one frame so the pin board has been unfurled before measuring scroll.
+    requestAnimationFrame(() => {
+      note.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
+      murmurLocateTimer = window.setTimeout(() => note.classList.remove("is-located"), 2600);
+    });
+  };
+
   const renderSearch = (rawQuery: string) => {
     if (!searchResults || !searchMeta) return;
     const q = rawQuery.trim().toLowerCase();
 
-    const matchedPosts = searchData.posts.filter((p) => {
-      if (!q) return true;
-      return (
-        p.title.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q) ||
-        p.tags.some((t) => t.toLowerCase().includes(q)) ||
-        p.text.toLowerCase().includes(q)
-      );
-    });
+    const postMatches = q
+      ? searchPosts.filter(
+          (p) =>
+            p.hay.title.includes(q) ||
+            p.hay.description.includes(q) ||
+            p.hay.category.includes(q) ||
+            p.hay.tags.some((t) => t.includes(q)) ||
+            p.hay.text.includes(q)
+        )
+      : searchPosts;
+    const murmurMatches = q
+      ? searchMurmurs.filter((m) => m.date.includes(q) || m.hay.includes(q))
+      : searchMurmurs;
 
-    const matchedMurmurs = searchData.murmurs.filter((m) => {
-      if (!q) return true;
-      return m.date.includes(q) || m.text.toLowerCase().includes(q);
-    });
+    const postLimit = q ? 24 : 12;
+    const murmurLimit = q ? 24 : 8;
+    const shownPosts = postMatches.slice(0, postLimit);
+    const shownMurmurs = murmurMatches.slice(0, murmurLimit);
+    const total = postMatches.length + murmurMatches.length;
+    const hidden = postMatches.length - shownPosts.length + (murmurMatches.length - shownMurmurs.length);
+    const baseMeta = q
+      ? `找到 ${total} 条结果 · 随笔 ${postMatches.length} 篇 / 碎碎念 ${murmurMatches.length} 条`
+      : `共收录 ${searchPosts.length} 篇随笔 · ${searchMurmurs.length} 条碎碎念（输入关键词搜索全部）`;
+    searchMeta.textContent = hidden > 0 ? `${baseMeta} · 先展示前 ${shownPosts.length + shownMurmurs.length} 条` : baseMeta;
 
-    const total = matchedPosts.length + matchedMurmurs.length;
-    searchMeta.textContent = q
-      ? `找到 ${total} 条结果 · 随笔 ${matchedPosts.length} 篇 / 碎碎念 ${matchedMurmurs.length} 条`
-      : `共收录 ${searchData.posts.length} 篇随笔 · ${searchData.murmurs.length} 条碎碎念`;
-
-    if (total === 0) {
+    if (!shownPosts.length && !shownMurmurs.length) {
       searchResults.innerHTML = `<div class="search-empty">没有找到与「${esc(rawQuery.trim())}」相关的内容。</div>`;
       return;
     }
 
-    const postCards = matchedPosts
+    const postCards = shownPosts
       .map((p) => {
         let excerpt = p.description || p.text.slice(0, 86);
         if (q) {
-          const idx = p.text.toLowerCase().indexOf(q);
+          const idx = p.hay.text.indexOf(q);
           if (idx >= 0) {
             const start = Math.max(0, idx - 24);
             excerpt = (start > 0 ? "…" : "") + p.text.slice(start, start + 96) + "…";
@@ -1246,10 +1509,10 @@ function initStudio(): void {
       })
       .join("");
 
-    const murmurCards = matchedMurmurs
+    const murmurCards = shownMurmurs
       .map(
         (m) => `
-        <button type="button" class="search-card" data-search-murmur="1">
+        <button type="button" class="search-card" data-search-murmur="${esc(m.date)}">
           <div class="search-card-top">
             <span class="search-badge cobalt">碎碎念</span>
             <span class="lbl" style="color:var(--muted)">${esc(m.date)}</span>
@@ -1265,15 +1528,14 @@ function initStudio(): void {
     searchResults.querySelectorAll<HTMLButtonElement>("[data-search-post]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const slug = btn.dataset.searchPost || "";
-        modalAnimating = false;
-        openModal("book", null, slug);
+        openModal("book", btn, slug);
       });
     });
 
     searchResults.querySelectorAll<HTMLButtonElement>("[data-search-murmur]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        modalAnimating = false;
-        openModal("murmur", null);
+        openModal("murmur", btn);
+        locateMurmur(btn.dataset.searchMurmur || "");
       });
     });
   };
@@ -1283,9 +1545,27 @@ function initStudio(): void {
     searchReady = true;
     if (searchDataEl?.textContent) {
       try {
-        searchData = JSON.parse(searchDataEl.textContent);
+        const raw = JSON.parse(searchDataEl.textContent) as {
+          posts?: SearchPost[];
+          murmurs?: SearchMurmur[];
+        };
+        // Precompute lowercase haystacks once instead of on every keystroke.
+        searchPosts = (raw.posts || []).map((p) => ({
+          ...p,
+          hay: {
+            title: (p.title || "").toLowerCase(),
+            description: (p.description || "").toLowerCase(),
+            category: (p.category || "").toLowerCase(),
+            tags: (p.tags || []).map((t) => t.toLowerCase()),
+            text: (p.text || "").toLowerCase(),
+          },
+        }));
+        searchMurmurs = (raw.murmurs || []).map((m) => ({
+          ...m,
+          hay: (m.text || "").toLowerCase(),
+        }));
       } catch {
-        // ignore
+        // ignore malformed data
       }
     }
     renderSearch(searchInput?.value || "");
@@ -1294,7 +1574,6 @@ function initStudio(): void {
   let searchTimer = 0;
   searchInput?.addEventListener("input", () => {
     ensureSearchReady();
-    // 防抖：每次按键都对全文做 toLowerCase + 过滤 + 重建 innerHTML 成本较高
     if (searchTimer) window.clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => {
       searchTimer = 0;
@@ -1312,91 +1591,86 @@ function initStudio(): void {
 
   const copyBtn = document.getElementById("btn-copy-email");
   const copyToast = document.getElementById("copy-email-toast");
+  let copyToastTimer = 0;
+  const showCopyToast = () => {
+    if (!copyToast) return;
+    window.clearTimeout(copyToastTimer);
+    copyToast.textContent = "";
+    copyToast.classList.remove("show");
+    // Restart the enter transition and re-announce the live region on repeated copies.
+    void copyToast.offsetWidth;
+    copyToast.textContent = "已复制到剪贴板";
+    copyToast.classList.add("show");
+    copyToastTimer = window.setTimeout(() => {
+      copyToast.classList.remove("show");
+    }, 2200);
+  };
   copyBtn?.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText("chenhui2422.xu@gmail.com");
       sound.copyGlint();
-      copyToast?.classList.add("show");
-      setTimeout(() => copyToast?.classList.remove("show"), 2000);
+      showCopyToast();
     } catch {
       sound.clipClick();
       window.location.href = "mailto:chenhui2422.xu@gmail.com";
     }
   });
 
+  const ghChart = document.querySelector<HTMLImageElement>("[data-ghchart]");
+  if (ghChart) {
+    const ghPanel = ghChart.closest(".gh-panel");
+    ghChart.addEventListener("error", () => ghPanel?.classList.add("is-fallback"));
+    ghChart.addEventListener("load", () => {
+      if (ghChart.naturalWidth > 0) ghPanel?.classList.remove("is-fallback");
+    });
+    if (ghChart.complete && ghChart.naturalWidth === 0) ghPanel?.classList.add("is-fallback");
+  }
+
   if (!reducedMotion) setTimeout(() => clothesline.sendBreezeWave(0.7), 280);
 
   const netConn = (navigator as Navigator & {
     connection?: { saveData?: boolean; effectiveType?: string };
   }).connection;
-  // Warm only the shared sheet when idle. Keep the individual engines lazy.
+  const saveData = Boolean(netConn?.saveData);
+
+  // Prefetch only on real intent (hover, keyboard focus or touch): no idle
+  // downloads of modal CSS or engines on load, so mid-range phones stay quiet
+  // until the visitor shows interest in an artifact.
   const prefetchModals = () => { void loadModalsCss(); };
   const onModalsIntent = (e: Event) => {
-    if ((e.target as Element | null)?.closest(".hanger, [data-open-modal]")) {
-      document.removeEventListener("pointerover", onModalsIntent);
-      document.removeEventListener("pointerdown", onModalsIntent);
-      prefetchModals();
-    }
+    if ((e.target as Element | null)?.closest(".hanger, [data-open-modal]")) prefetchModals();
   };
   document.addEventListener("pointerover", onModalsIntent, { passive: true });
   document.addEventListener("pointerdown", onModalsIntent, { passive: true });
-  if (!netConn?.saveData && (!netConn?.effectiveType || netConn.effectiveType === "4g")) {
-    if ("requestIdleCallback" in window) window.requestIdleCallback(prefetchModals);
-    else setTimeout(prefetchModals, 1400);
-  }
+  document.addEventListener("focusin", onModalsIntent);
 
-  // 留声机引擎与样式：悬停/点按入口或空闲时预取；低功耗、省流与慢速网络
-  // 交给首次点击时的动态 import，避免首屏白付 27.6KB JS + 20.2KB CSS。
-  const prefetchVinyl = () => { void ensureVinyl(); };
+  const prefetchVinyl = () => { if (!saveData) void ensureVinyl().catch(() => {}); };
   const onVinylIntent = (e: Event) => {
     if (
       (e.target as Element | null)?.closest(
         '[data-action="vinyl"], [data-open-modal="vinyl"], [data-mini-toggle]'
       )
     ) {
-      document.removeEventListener("pointerover", onVinylIntent);
-      document.removeEventListener("pointerdown", onVinylIntent);
       prefetchVinyl();
     }
   };
   document.addEventListener("pointerover", onVinylIntent, { passive: true });
   document.addEventListener("pointerdown", onVinylIntent, { passive: true });
-  if (!lowPower && !netConn?.saveData && (!netConn?.effectiveType || netConn.effectiveType === "4g")) {
-    window.setTimeout(() => {
-      if ("requestIdleCallback" in window) window.requestIdleCallback(prefetchVinyl, { timeout: 2000 });
-      else prefetchVinyl();
-    }, 2600);
-  }
+  document.addEventListener("focusin", onVinylIntent);
 
-  // 书册引擎与分页：悬停/点按先取模块，空闲时把页面预先排好（低功耗档延后但不再跳过），
-  // 首次打开直接显示封面，不再出现空白书页。
-  const prefetchBook = () => { void ensureBook(); };
+  const prefetchBook = () => {
+    if (saveData) return;
+    sound.prepareBook();
+    void ensureBook().catch(() => {});
+  };
   const onBookIntent = (e: Event) => {
-    if (
-      (e.target as Element | null)?.closest(
-        '[data-action="book"], [data-open-modal="book"]'
-      )
-    ) {
-      document.removeEventListener("pointerover", onBookIntent);
-      document.removeEventListener("pointerdown", onBookIntent);
-      sound.prepareBook();
+    if ((e.target as Element | null)?.closest('[data-action="book"], [data-open-modal="book"]')) {
       prefetchBook();
     }
   };
   document.addEventListener("pointerover", onBookIntent, { passive: true });
   document.addEventListener("pointerdown", onBookIntent, { passive: true });
-  if (!lowPower && !netConn?.saveData) {
-    window.setTimeout(() => {
-      const prebuild = () => {
-        if (!activeModal) void ensureBook();
-      };
-      if ("requestIdleCallback" in window) {
-        window.requestIdleCallback(prebuild, { timeout: 2000 });
-      } else {
-        prebuild();
-      }
-    }, 3000);
-  }
+  document.addEventListener("focusin", onBookIntent);
 
   document.dispatchEvent(new Event("studio-ready"));
 }

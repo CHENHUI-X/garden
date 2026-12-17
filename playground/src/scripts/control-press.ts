@@ -15,7 +15,7 @@ document.addEventListener("pointerdown", (event) => {
   if (!event.isPrimary || event.button !== 0) return;
   release();
   if (event.pointerType === "mouse" || !(event.target instanceof Element)) return;
-  const control = event.target.closest<HTMLElement>(".box, .ctrl-btn, .quick-pill, .book-tab, .mobile-turn-btn, .hw-chip, .vinyl-pane-tab");
+  const control = event.target.closest<HTMLElement>(".box, .ctrl-btn, .quick-pill, .portal-btn, .social-chip, .book-tab, .mobile-turn-btn, .book-nav-arrow, .book-lightbox-close, .book-lightbox-nav, .toc-entry, .search-card, .friend-postcard, .end-btn, .hw-chip, .vinyl-pane-tab, .deck-mini-btn, .deck-icon-btn, .deck-play-btn, .netease-cta-primary, .netease-cta-ghost, .lp-interactive, .track-row, .lrc-line, .pin-photo-btn, .pin-cmt-btn, .cover-open-cta");
   if (!control || control.matches(':disabled, [aria-disabled="true"]')) return;
   held = control;
   pointer = event.pointerId;

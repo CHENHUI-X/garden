@@ -85,8 +85,9 @@ export class BookEngine {
   private imageMetaCache = new Map<string, { w: number; h: number; ratio: number }>();
   private preloadedImageSrcs = new Set<string>();
   private closeLightbox: (() => void) | null = null;
-  private idleRebuildTimer = 0;
+  private imageRebuildTimer = 0;
   private openFontRebuildTimer = 0;
+  private toastTimer = 0;
 
   private static readonly EDITORIAL_REACTIONS = [
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Ccircle cx='12' cy='12' r='11' fill='%23f7ece8' stroke='%23c84b31' stroke-width='1.1'/%3E%3Cpath d='M12 16.8s-4.7-2.9-4.7-6.3a2.7 2.7 0 0 1 4.7-1.8 2.7 2.7 0 0 1 4.7 1.8c0 3.4-4.7 6.3-4.7 6.3z' fill='%23c84b31'/%3E%3C/svg%3E",
@@ -174,33 +175,10 @@ export class BookEngine {
           void this.rebuild(true);
         };
         this.openFontRebuildTimer = window.setTimeout(run, 80);
-      } else {
-        this.scheduleIdleRebuild();
       }
+      // While closed, the font-loaded count in the pagination key makes the
+      // next open re-paginate; no speculative background rebuild is needed.
     });
-  }
-
-  /**
-   * Re-paginate during an idle window while the book is closed so the next open
-   * hits the cached layout instead of paying the full paginate on the click.
-   */
-  private scheduleIdleRebuild(): void {
-    // On low-end hardware the speculative re-pagination costs more total work
-    // than it saves on first open; let the open path pay it once instead.
-    if (lowPower || !this.paginationKey) return;
-    if (this.modal.classList.contains("is-open")) return;
-    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-    if (conn?.saveData) return;
-    window.clearTimeout(this.idleRebuildTimer);
-    this.idleRebuildTimer = window.setTimeout(() => {
-      this.idleRebuildTimer = 0;
-      const run = () => {
-        if (this.modal.classList.contains("is-open")) return;
-        this.rebuild(false);
-      };
-      if ("requestIdleCallback" in window) window.requestIdleCallback(run, { timeout: 2500 });
-      else run();
-    }, 400);
   }
 
   private loadSourceData(): void {
@@ -362,12 +340,17 @@ export class BookEngine {
     document.fonts.forEach((font) => { if (font.status === "loaded") loadedFonts++; });
     const key = [window.innerWidth, window.innerHeight, pageW, pageH, this.fontSize, this.imageMetaCache.size, loadedFonts].join("/");
     if (key === this.paginationKey) {
-      if (!closed) this.renderCurrentSpread();
+      if (!closed) {
+        // First open after a closed-state build: probe lazy images now so the
+        // network is never touched before the reader actually opens the book.
+        this.preloadUnknownImages();
+        this.renderCurrentSpread();
+      }
       return;
     }
     this.shell.style.setProperty("--book-img-max-h", `${imgMaxH}px`);
     this.measureBox.style.setProperty("--book-img-max-h", `${imgMaxH}px`);
-    this.preloadUnknownImages();
+    if (!closed) this.preloadUnknownImages();
 
     this.pages = [];
     this.chapterStartPage = [];
@@ -794,12 +777,12 @@ export class BookEngine {
         </div>
         <div class="cover-bottom">
           <div class="cover-author">CHENHUI · ${count} 篇收录</div>
-          <span class="cover-open-cta">
+          <button type="button" class="cover-open-cta">
             <span>翻开此书</span>
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
               <path d="M3 8h10M9 4l4 4-4 4" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
-          </span>
+          </button>
         </div>
       </div>
     `;
@@ -1144,23 +1127,29 @@ export class BookEngine {
         (target === "toc" && (this.isMobile ? this.spreadIndex === 1 || this.spreadIndex === 2 : this.spreadIndex === 1)) ||
         (target === "read" && this.spreadIndex >= (this.isMobile ? 3 : 2));
       btn.classList.toggle("active", active);
+      if (active) btn.setAttribute("aria-current", "location");
+      else btn.removeAttribute("aria-current");
     });
 
     if (this.shell.classList.contains("ink-pending") &&
         (left?.kind === "frontispiece" || right?.kind === "frontispiece")) {
-      // 32 alpha masks baked from the four original ink blots and their
-      // displacement filter. Only the illustration repaints during reveal.
-      const art = this.shell.querySelector<HTMLElement>(".front-art-wrap")!;
-      const reveal = art.animate(
-        [{ maskPosition: "0% 0%" }, { maskPosition: "0% 100%" }],
-        { duration: 682, easing: "steps(31)", fill: "forwards" }
-      );
-      const finish = () => {
+      if (this.reducedMotion) {
         this.shell.classList.remove("ink-pending");
-        reveal.oncancel = null;
-        reveal.cancel();
-      };
-      reveal.onfinish = reveal.oncancel = finish;
+      } else {
+        // 32 alpha masks baked from the four original ink blots and their
+        // displacement filter. Only the illustration repaints during reveal.
+        const art = this.shell.querySelector<HTMLElement>(".front-art-wrap")!;
+        const reveal = art.animate(
+          [{ maskPosition: "0% 0%" }, { maskPosition: "0% 100%" }],
+          { duration: 682, easing: "steps(31)", fill: "forwards" }
+        );
+        const finish = () => {
+          this.shell.classList.remove("ink-pending");
+          reveal.oncancel = null;
+          reveal.cancel();
+        };
+        reveal.onfinish = reveal.oncancel = finish;
+      }
     }
 
     // Re-bind inside-page interactive buttons (TOC jumps, Cover open)
@@ -1197,15 +1186,29 @@ export class BookEngine {
       void this.mountWalineInBook(slug);
     });
 
-    // Click any inline blog photo to open full-resolution lightbox (instead of turning the page)
+    // Click or activate any inline blog photo to open the full-resolution lightbox.
     this.modal.querySelectorAll<HTMLImageElement>(".page-body img").forEach((img) => {
-      img.addEventListener("click", (e) => {
+      if (img.dataset.lbBound === "1") return;
+      img.dataset.lbBound = "1";
+      img.setAttribute("tabindex", "0");
+      img.setAttribute("role", "button");
+      const alt = img.alt?.trim();
+      img.setAttribute("aria-label", alt ? `查看大图：${alt}` : "查看大图");
+      const open = (e: Event) => {
         e.stopPropagation();
         const caption =
           img.closest(".book-figure")?.querySelector("figcaption")?.textContent?.trim() ||
           img.alt?.trim() ||
           "";
         this.openPhotoLightbox(img.currentSrc || img.src, caption);
+      };
+      img.addEventListener("click", open);
+      img.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          open(e);
+        }
       });
     });
   }
@@ -1279,12 +1282,18 @@ export class BookEngine {
           }
           pending--;
           if (pending === 0 && updatedAny) {
-            if (this.modal.classList.contains("is-open")) {
-              this.rebuild(true);
-            } else {
-              // Book is closed: re-paginate later so probing never blocks the page.
-              this.scheduleIdleRebuild();
-            }
+            if (!this.modal.classList.contains("is-open")) return;
+            const run = () => {
+              if (!this.modal.classList.contains("is-open")) return;
+              // Never cancel an in-flight flip; re-paginate once the spread lands.
+              if (this.isTurning || this.dragDir !== 0 || this.dragActive) {
+                this.imageRebuildTimer = window.setTimeout(run, 120);
+                return;
+              }
+              void this.rebuild(true);
+            };
+            window.clearTimeout(this.imageRebuildTimer);
+            this.imageRebuildTimer = window.setTimeout(run, 60);
           }
         };
         probe.onerror = () => {
@@ -1314,8 +1323,12 @@ export class BookEngine {
       box.remove();
       if (this.closeLightbox === close) this.closeLightbox = null;
       window.removeEventListener("keydown", onKey, true);
+      this.modal.inert = false;
       if (previousFocus?.isConnected && previousFocus.getClientRects().length > 0) {
         previousFocus.focus({ preventScroll: true });
+      } else {
+        const fallback = this.modal.querySelector<HTMLElement>("[data-close-modal]");
+        fallback?.focus({ preventScroll: true });
       }
     };
     const onKey = (ev: KeyboardEvent) => {
@@ -1341,15 +1354,27 @@ export class BookEngine {
         return;
       }
       if (ev.key === "Escape") {
+        ev.preventDefault();
         ev.stopImmediatePropagation();
         close();
+      } else if (
+        ev.key === "ArrowLeft" ||
+        ev.key === "ArrowRight" ||
+        ev.key === "PageUp" ||
+        ev.key === "PageDown" ||
+        ev.key === " "
+      ) {
+        // The book behind the lightbox must not turn pages while previewing a photo.
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
       }
     };
     box.addEventListener("click", close);
     box.querySelector(".book-lightbox-frame")?.addEventListener("click", (e) => e.stopPropagation());
     box.querySelector(".book-lightbox-close")?.addEventListener("click", close);
     window.addEventListener("keydown", onKey, true);
-    this.modal.appendChild(box);
+    document.body.appendChild(box);
+    this.modal.inert = true;
     this.closeLightbox = close;
     box.querySelector<HTMLElement>(".book-lightbox-close")?.focus({ preventScroll: true });
     this.sound.clipClick();
@@ -1814,11 +1839,19 @@ export class BookEngine {
       const baseDuration = this.isMobile ? 740 : 760;
       const duration = Math.max(260, Math.round(baseDuration * (1 - initialProgress)));
       const startTs = performance.now();
+      let lastRigTs = 0;
 
       const frame = (now: number) => {
         this.activeFlipRaf = 0;
         if (!this.isTurning) return;
         const raw = Math.max(0, Math.min(1, (now - startTs) / duration));
+        // Low-power tier: the polygon clip-path repaint is the expensive part of
+        // the curl; ~30fps keeps the peel readable while halving raster work.
+        if (lowPower && raw < 1 && now - lastRigTs < 28) {
+          this.activeFlipRaf = requestAnimationFrame(frame);
+          return;
+        }
+        lastRigTs = now;
         const eased = this.softPaperEase(raw);
         const p = initialProgress + (1 - initialProgress) * eased;
         const curlS = rig!.reversePlay ? 1 - p : p;
@@ -1933,6 +1966,17 @@ export class BookEngine {
     this.activeFlipRaf = requestAnimationFrame(frame);
   }
 
+  private showToast(message: string): void {
+    const toast = this.modal.querySelector<HTMLElement>("[data-book-toast]");
+    if (!toast) return;
+    window.clearTimeout(this.toastTimer);
+    toast.textContent = message;
+    toast.classList.add("show");
+    this.toastTimer = window.setTimeout(() => {
+      toast.classList.remove("show");
+    }, 1900);
+  }
+
   private bindControls(): void {
     this.prevBtn.addEventListener("click", () => this.step(-1));
     this.nextBtn.addEventListener("click", () => this.step(1));
@@ -1956,32 +2000,60 @@ export class BookEngine {
     this.modal.querySelector("[data-font-dec]")?.addEventListener("click", () => {
       this.fontSize = Math.max(13.5, +(this.fontSize - 1).toFixed(1));
       this.sound.tickNotch((this.fontSize - 13.5) / 6);
+      this.showToast(`正文字号 ${this.fontSize.toFixed(1)} px`);
       this.rebuild(true);
     });
     this.modal.querySelector("[data-font-inc]")?.addEventListener("click", () => {
       this.fontSize = Math.min(19.5, +(this.fontSize + 1).toFixed(1));
       this.sound.tickNotch((this.fontSize - 13.5) / 6);
+      this.showToast(`正文字号 ${this.fontSize.toFixed(1)} px`);
       this.rebuild(true);
     });
 
     // Share current chapter deep-link
+    let shareResetTimer = 0;
     this.modal.querySelector("[data-copy-book-link]")?.addEventListener("click", async () => {
       const shareUrl = this.activeSlug
         ? `${window.location.origin}/posts/${this.activeSlug}`
         : `${window.location.origin}/?open=book`;
       const lbl = this.modal.querySelector<HTMLElement>("[data-copy-book-label]");
+      const status = this.modal.querySelector<HTMLElement>("[data-copy-book-status]");
+      let copied = false;
       try {
         await navigator.clipboard.writeText(shareUrl);
-        this.sound.copyGlint();
-        if (lbl) {
-          lbl.textContent = "已复制";
-          setTimeout(() => {
-            lbl.textContent = "分享";
-          }, 1800);
-        }
+        copied = true;
       } catch {
-        this.sound.clipClick();
+        const ta = document.createElement("textarea");
+        ta.value = shareUrl;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          copied = document.execCommand("copy");
+        } catch {
+          copied = false;
+        } finally {
+          ta.remove();
+        }
       }
+      if (copied) {
+        this.sound.copyGlint();
+        if (lbl) lbl.textContent = "已复制";
+        if (status) status.textContent = "已复制当前书册链接";
+        this.showToast("链接已复制到剪贴板");
+      } else {
+        this.sound.clipClick();
+        if (lbl) lbl.textContent = "复制失败";
+        if (status) status.textContent = "复制失败，请手动复制地址栏链接";
+        this.showToast("复制失败，请手动复制地址栏链接");
+      }
+      window.clearTimeout(shareResetTimer);
+      shareResetTimer = window.setTimeout(() => {
+        if (lbl) lbl.textContent = "分享";
+        if (status) status.textContent = "";
+      }, 1800);
     });
 
     const interactiveSelector =

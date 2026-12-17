@@ -110,6 +110,19 @@ html.dark.low-power .vinyl-topbar {
   background: rgba(27, 25, 22, 0.94);
 }
 
+/* Touch devices (mostly mid-tier phones) skip the live blur while scrolling. */
+@media (pointer: coarse) {
+  .vinyl-topbar {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(246, 244, 239, 0.94);
+  }
+
+  html.dark .vinyl-topbar {
+    background: rgba(27, 25, 22, 0.94);
+  }
+}
+
 .vinyl-grid {
   display: grid;
   grid-template-columns: 454px minmax(0, 1fr);
@@ -127,7 +140,7 @@ html.dark.low-power .vinyl-topbar {
   position: relative;
   min-width: 0;
   max-width: 100%;
-  overflow: hidden;
+  overflow: clip;
   background: var(--card);
   border: 1px solid var(--rule-strong);
   border-radius: 14px;
@@ -223,9 +236,11 @@ html.dark .vinyl-deck-card {
   transition: transform 0.22s var(--ease), background-color 0.22s var(--ease), border-color 0.22s var(--ease), color 0.22s var(--ease);
 }
 
-.hw-chip:hover {
-  color: var(--ink);
-  border-color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .hw-chip:hover {
+    color: var(--ink);
+    border-color: var(--ink);
+  }
 }
 
 .hw-chip[aria-pressed="true"] {
@@ -255,6 +270,12 @@ html.dark .vinyl-deck-card {
   width: 214px;
   height: 214px;
   display: block;
+  transition: transform var(--press-release, 380ms cubic-bezier(.23, .86, .32, 1.16));
+}
+
+.lp-interactive:is(:active, [data-press]) {
+  transform: scale(0.985);
+  transition-duration: 105ms;
 }
 
 /* Square laminated cardboard LP album sleeve */
@@ -332,8 +353,10 @@ html.dark .vinyl-deck-card {
   transition: transform 0.82s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.lp-interactive:hover .lp-vinyl-carrier {
-  transform: translate3d(46%, 0, 0);
+@media (hover: hover) and (pointer: fine) {
+  .lp-interactive:hover .lp-vinyl-carrier {
+    transform: translate3d(46%, 0, 0);
+  }
 }
 
 .vinyl-deck-card.is-playing .lp-vinyl-carrier {
@@ -688,10 +711,15 @@ html.dark .eq-canvas-box {
   font-family: var(--font-serif);
   font-size: 11.5px;
   color: var(--muted);
-  opacity: 0.72;
+  opacity: 0.88;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+html.dark .lyric-next {
+  color: var(--ink-soft);
+  opacity: 0.92;
 }
 
 .deck-status-note {
@@ -829,9 +857,16 @@ html.dark .eq-canvas-box {
   transition: transform 0.2s var(--ease), background-color 0.2s var(--ease), border-color 0.2s var(--ease), color 0.2s var(--ease);
 }
 
-.deck-mini-btn:hover {
-  border-color: var(--ink);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .deck-mini-btn:hover {
+    border-color: var(--ink);
+    color: var(--ink);
+  }
+}
+
+.deck-mini-btn:is(:active, [data-press]) {
+  transform: scale(0.95);
+  transition-duration: 105ms;
 }
 
 .deck-main-transport {
@@ -852,10 +887,17 @@ html.dark .eq-canvas-box {
   transition: transform 0.2s var(--ease), background-color 0.2s var(--ease), border-color 0.2s var(--ease), color 0.2s var(--ease);
 }
 
-.deck-icon-btn:hover {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--paper);
+@media (hover: hover) and (pointer: fine) {
+  .deck-icon-btn:hover {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--paper);
+  }
+}
+
+.deck-icon-btn:is(:active, [data-press]) {
+  transform: scale(0.92);
+  transition-duration: 105ms;
 }
 
 .deck-play-btn {
@@ -871,12 +913,15 @@ html.dark .eq-canvas-box {
   transition: transform 0.22s var(--ease-spring), filter 0.2s var(--ease);
 }
 
-.deck-play-btn:hover {
-  transform: scale(1.07);
+@media (hover: hover) and (pointer: fine) {
+  .deck-play-btn:hover {
+    transform: scale(1.07);
+  }
 }
 
-.deck-play-btn:active {
+.deck-play-btn:is(:active, [data-press]) {
   transform: scale(0.95);
+  transition-duration: 105ms;
 }
 
 .deck-vol-wrap {
@@ -889,6 +934,12 @@ html.dark .eq-canvas-box {
 
 .deck-vol-range {
   width: 66px;
+}
+
+.deck-vol-range:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 999px;
 }
 
 /* ============================================================================
@@ -943,7 +994,7 @@ html.dark .eq-canvas-box {
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
   font-size: 10.5px;
   font-weight: 600;
 }
@@ -972,6 +1023,7 @@ html.dark .eq-canvas-box {
 }
 
 .netease-cta-primary {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -987,12 +1039,20 @@ html.dark .eq-canvas-box {
   transition: transform 0.22s var(--ease), filter 0.22s var(--ease);
 }
 
-.netease-cta-primary:hover {
-  transform: translateY(-2px);
-  filter: brightness(1.06);
+@media (hover: hover) and (pointer: fine) {
+  .netease-cta-primary:hover {
+    transform: translateY(-2px);
+    filter: brightness(1.06);
+  }
+}
+
+.netease-cta-primary:is(:active, [data-press]) {
+  transform: translateY(1px) scale(0.97);
+  transition-duration: 105ms;
 }
 
 .netease-cta-ghost {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1006,9 +1066,25 @@ html.dark .eq-canvas-box {
   transition: transform 0.2s var(--ease), background-color 0.2s var(--ease), border-color 0.2s var(--ease), color 0.2s var(--ease);
 }
 
-.netease-cta-ghost:hover {
-  background: var(--ink);
-  color: var(--paper);
+@media (hover: hover) and (pointer: fine) {
+  .netease-cta-ghost:hover {
+    background: var(--ink);
+    color: var(--paper);
+  }
+}
+
+.netease-cta-ghost:is(:active, [data-press]) {
+  transform: scale(0.96);
+  transition-duration: 105ms;
+}
+
+/* Extend the pill hit area vertically without changing their visual height. */
+.netease-cta-primary::before,
+.netease-cta-ghost::before {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+  border-radius: inherit;
 }
 
 .playlist-switch-box {
@@ -1026,12 +1102,13 @@ html.dark .eq-canvas-box {
 .playlist-switch-input {
   flex: 1;
   min-width: 160px;
-  height: 32px;
+  height: 36px;
   padding: 0 10px;
   border-radius: 3px;
   border: 1px solid var(--rule-strong);
   background: var(--sheet);
   color: var(--ink);
+  font-family: var(--font-serif);
   font-size: 12.5px;
   outline: none;
 }
@@ -1103,11 +1180,19 @@ html.dark .eq-canvas-box {
   text-align: left;
   content-visibility: auto;
   contain-intrinsic-size: auto 54px;
-  transition: background-color 0.2s var(--ease);
+  transition: transform var(--press-release, 380ms cubic-bezier(.23, .86, .32, 1.16)), background-color 0.2s var(--ease);
 }
 
-.track-row:hover {
-  background: rgba(128, 120, 108, 0.09);
+@media (hover: hover) and (pointer: fine) {
+  .track-row:hover {
+    background: rgba(128, 120, 108, 0.09);
+  }
+}
+
+.track-row:is(:active, [data-press]) {
+  transform: scale(0.995);
+  background: var(--accent-soft);
+  transition-duration: 105ms;
 }
 
 .track-row.is-active {
@@ -1120,7 +1205,7 @@ html.dark .eq-canvas-box {
 }
 
 .track-row.is-active .track-num {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .track-thumb {
@@ -1212,21 +1297,41 @@ html.dark .eq-canvas-box {
   font-size: 16.5px;
   line-height: 1.65;
   color: var(--ink);
-  opacity: 0.36;
+  opacity: 0.72;
+  /* 7px padding + -7px margin enlarges the tap target to ~41px without moving lines. */
+  padding: 7px 0;
+  margin: -7px 0;
   transform-origin: left center;
   transition: opacity 0.35s var(--ease), transform 0.35s var(--ease-expo), color 0.3s var(--ease);
 }
 
-.lrc-line:hover {
-  opacity: 0.75;
+.lrc-line:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lrc-line:hover {
+    opacity: 1;
+  }
 }
 
 .lrc-line.is-current {
   opacity: 1;
   font-size: 19.5px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-ink);
   transform: translateX(4px);
+}
+
+.lrc-line:is(:active, [data-press]) {
+  transform: translateX(2px) scale(0.99);
+  transition-duration: 105ms;
+}
+
+.lrc-line.is-current:is(:active, [data-press]) {
+  transform: translateX(4px) scale(0.98);
 }
 
 .lyrics-empty,
@@ -1468,12 +1573,292 @@ html.dark .hw-chip[aria-pressed="true"] {
   outline-offset: 2px;
 }
 
-/* 2026-12 light-mode contrast details (scoped to light; dark untouched). */
-html:not(.dark) .netease-pill-badge,
-html:not(.dark) .track-row.is-active .track-num {
-  color: var(--accent-ink);
+
+
+/* ============================================================================
+   2026-12 coarse-pointer targets and short-viewport fit.
+   Design unchanged on tall desktop viewports; only spacing/scale compresses.
+   ============================================================================ */
+@media (pointer: coarse) {
+  .wake-slider-wrap {
+    height: 40px;
+  }
+
+  .deck-mini-btn {
+    height: 32px;
+  }
+
+  .hw-chip {
+    height: 28px;
+  }
+
+  .vinyl-pane-tab {
+    height: 30px;
+  }
+
+  .netease-cta-primary,
+  .netease-cta-ghost {
+    min-height: 44px;
+  }
+
+  .netease-cta-primary::before,
+  .netease-cta-ghost::before {
+    display: none;
+  }
+
+  .playlist-switch-input {
+    height: 44px;
+  }
 }
 
-html:not(.dark) .lyric-next {
-  opacity: 0.88;
+/* Laptops with tall browser chrome (1366x768 / 1024x768) and short windows. */
+@media (min-width: 768px) and (max-height: 800px) {
+  .sheet-topbar.vinyl-topbar {
+    height: 62px;
+  }
+
+  .vinyl-scroll {
+    padding-top: 20px;
+    padding-bottom: 28px;
+  }
+
+  .deck-walnut-bar {
+    margin-bottom: 8px;
+    padding: 7px 18px;
+  }
+
+  .deck-top-meta {
+    margin-bottom: 8px;
+  }
+
+  .lp-stage {
+    height: 176px;
+    margin: 2px auto 8px;
+    padding-left: 12px;
+  }
+
+  .lp-interactive {
+    width: 156px;
+    height: 156px;
+  }
+
+  .lp-vinyl-carrier {
+    top: 5px;
+    left: 5px;
+    width: 146px;
+    height: 146px;
+  }
+
+  .vinyl-tonearm {
+    top: 4px;
+    right: 6px;
+    width: 32px;
+    height: 118px;
+    transform-origin: 16px 16px;
+  }
+
+  .arm-gimbal {
+    width: 28px;
+    height: 28px;
+  }
+
+  .arm-gimbal-cap {
+    width: 10px;
+    height: 10px;
+  }
+
+  .arm-shaft {
+    height: 74px;
+    margin-top: -4px;
+  }
+
+  .arm-headshell {
+    bottom: -12px;
+    left: -6px;
+    width: 13px;
+    height: 20px;
+  }
+
+  .hifi-meter-bay {
+    padding: 7px 10px;
+    margin-bottom: 8px;
+  }
+
+  .vu-dial {
+    height: 38px;
+  }
+
+  .vu-needle {
+    height: 34px;
+  }
+
+  .eq-canvas-box {
+    height: 38px;
+  }
+
+  #vinyl-eq-canvas {
+    height: 32px;
+  }
+
+  .deck-now {
+    margin-bottom: 8px;
+  }
+
+  .deck-lyrics {
+    margin-top: 6px;
+    padding: 6px 10px;
+    min-height: 42px;
+  }
+
+  .deck-progress-row {
+    margin-bottom: 10px;
+  }
+
+  .vinyl-deck-card {
+    padding-bottom: 18px;
+  }
+}
+
+@media (min-width: 768px) and (max-height: 680px) {
+  .sheet-topbar.vinyl-topbar {
+    height: 54px;
+  }
+
+  .vinyl-scroll {
+    padding-top: 12px;
+    padding-bottom: 18px;
+  }
+
+  .deck-walnut-bar {
+    margin-bottom: 6px;
+    padding: 6px 18px;
+  }
+
+  .deck-top-meta {
+    margin-bottom: 4px;
+  }
+
+  .lp-stage {
+    height: 146px;
+    margin-bottom: 4px;
+  }
+
+  .lp-interactive {
+    width: 128px;
+    height: 128px;
+  }
+
+  .lp-vinyl-carrier {
+    top: 4px;
+    left: 4px;
+    width: 120px;
+    height: 120px;
+  }
+
+  .vinyl-tonearm {
+    top: 3px;
+    right: 4px;
+    width: 28px;
+    height: 96px;
+    transform-origin: 14px 14px;
+  }
+
+  .arm-gimbal {
+    width: 24px;
+    height: 24px;
+  }
+
+  .arm-shaft {
+    height: 60px;
+    margin-top: -3px;
+  }
+
+  .arm-headshell {
+    bottom: -10px;
+    left: -5px;
+    width: 11px;
+    height: 16px;
+  }
+
+  .deck-now {
+    margin-bottom: 4px;
+  }
+
+  .vinyl-right-col {
+    gap: 12px;
+  }
+
+  .netease-card {
+    padding: 16px 18px;
+  }
+
+  .tracklist-scroll,
+  .lyrics-stage {
+    height: 300px;
+  }
+
+  /* Keep the transport reachable while the short card scrolls. */
+  .deck-controls {
+    position: sticky;
+    bottom: 0;
+    z-index: 7;
+    padding: 8px 0 4px;
+    background: var(--card);
+  }
+
+  html.dark .deck-controls {
+    background: #1e1b18;
+  }
+}
+
+@media (min-width: 768px) and (max-height: 600px) {
+  .hifi-meter-bay {
+    display: none;
+  }
+
+  .lp-stage {
+    height: 118px;
+  }
+
+  .lp-interactive {
+    width: 108px;
+    height: 108px;
+  }
+
+  .lp-vinyl-carrier {
+    top: 3px;
+    left: 3px;
+    width: 102px;
+    height: 102px;
+  }
+
+  .vinyl-tonearm {
+    height: 84px;
+    width: 24px;
+    transform-origin: 12px 12px;
+  }
+
+  .arm-gimbal {
+    width: 20px;
+    height: 20px;
+  }
+
+  .arm-gimbal-cap {
+    width: 8px;
+    height: 8px;
+  }
+
+  .arm-shaft {
+    height: 50px;
+  }
+
+  .arm-headshell {
+    width: 10px;
+    height: 14px;
+  }
+
+  .tracklist-scroll,
+  .lyrics-stage {
+    height: 240px;
+  }
 }

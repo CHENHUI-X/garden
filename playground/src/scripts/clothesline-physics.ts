@@ -395,11 +395,24 @@ export class ClotheslineEngine {
     return [{ x0: pad, y0: yLeft - lift, x1: w - pad, y1: yRight - lift, slack: 1.036, floor }];
   }
 
+  /**
+   * Device pixel ratio capped by both the quality tier and a total pixel budget.
+   * A 1440x900@2 canvas is 5.2M px cleared every tick; capping the backing store
+   * at ~2.6M px keeps ropes crisp while cutting fill-rate on high-DPI desktops.
+   */
+  private computeDpr(w: number, h: number): number {
+    const tierCap = Math.min(window.devicePixelRatio || 1, dprCap);
+    const area = w * h;
+    if (area <= 0) return tierCap;
+    const budget = Math.sqrt(2_600_000 / area);
+    return Math.max(1, Math.min(tierCap, budget));
+  }
+
   private setupLayout(preserveDisplayPos = false): void {
     this.width = window.innerWidth;
     this.height = window.innerHeight;
     this.isMobile = useTwoRopes(this.width, this.height);
-    this.dpr = Math.min(window.devicePixelRatio || 1, dprCap);
+    this.dpr = this.computeDpr(this.width, this.height);
 
     this.canvas.width = Math.floor(this.width * this.dpr);
     this.canvas.height = Math.floor(this.height * this.dpr);
@@ -620,7 +633,7 @@ export class ClotheslineEngine {
     const newW = window.innerWidth;
     const newH = window.innerHeight;
     const newMobile = useTwoRopes(newW, newH);
-    const newDpr = Math.min(window.devicePixelRatio || 1, dprCap);
+    const newDpr = this.computeDpr(newW, newH);
 
     // Preserve relative screen positions while cards glide between one and two ropes.
     if (newMobile !== this.isMobile || this.ropes.length === 0) {

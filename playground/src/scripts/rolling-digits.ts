@@ -15,6 +15,7 @@ export function setRollingText(
   options?: { immediate?: boolean; staggerMs?: number }
 ): void {
   if (!el) return;
+  el.removeAttribute("aria-label");
   const immediate = Boolean(options?.immediate) || REDUCED_MOTION;
 
   if (immediate || !/\d/.test(text)) {
@@ -59,9 +60,13 @@ export function setRollingText(
       }
     }
 
+    const sr = document.createElement("span");
+    sr.className = "rd-sr";
+    sr.textContent = text;
+    frag.appendChild(sr);
+
     el.innerHTML = "";
     el.appendChild(frag);
-    el.setAttribute("aria-label", text);
 
     // Re-enable smooth spring transition after initial layout commit
     requestAnimationFrame(() => {
@@ -73,7 +78,8 @@ export function setRollingText(
   }
 
   // Same template shape -> smoothly roll ONLY changed digit reels!
-  el.setAttribute("aria-label", text);
+  const sr = el.querySelector<HTMLElement>(".rd-sr");
+  if (sr) sr.textContent = text;
   const reels = el.querySelectorAll<HTMLElement>(".rd-reel");
   const stagger = options?.staggerMs ?? 24;
   let changed = 0;
@@ -93,6 +99,7 @@ export function setRollingText(
 export function rollStatNumber(el: HTMLElement, target: number): void {
   const formatted = Math.max(0, Math.round(target)).toLocaleString();
   if (REDUCED_MOTION || target <= 0) {
+    el.removeAttribute("aria-label");
     el.textContent = formatted;
     return;
   }

@@ -42,6 +42,22 @@ const defaultPlaylistUrl = `https://music.163.com/#/playlist?id=${MUSIC_CONFIG.p
     </div>
 
     <div class="sheet-top-right">
+      <button
+        type="button"
+        class="ctrl-btn theme-toggle-btn"
+        data-theme-toggle
+        aria-pressed="false"
+        aria-label="切换到暗色主题"
+        title="切换明暗主题 (T)"
+      >
+        <svg class="theme-ico theme-ico-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <path d="M13.2 9.6A5.4 5.4 0 0 1 6.4 2.8a5.4 5.4 0 1 0 6.8 6.8Z" stroke-linejoin="round" />
+        </svg>
+        <svg class="theme-ico theme-ico-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <circle cx="8" cy="8" r="2.9" />
+          <path d="M8 1.3v1.5M8 13.2v1.5M1.3 8h1.5M13.2 8h1.5M3.3 3.3l1 1M11.7 11.7l1 1M12.7 3.3l-1 1M4.3 11.7l-1 1" stroke-linecap="round" />
+        </svg>
+      </button>
       <span class="lbl hide-xs" style="color:var(--muted)">CHENHUI · 05</span>
     </div>
   </header>
@@ -265,17 +281,24 @@ const defaultPlaylistUrl = `https://music.163.com/#/playlist?id=${MUSIC_CONFIG.p
                 <span>打开原歌单 ↗</span>
               </a>
 
-              <button type="button" class="netease-cta-ghost" data-toggle-playlist-switch>
+              <button
+                type="button"
+                class="netease-cta-ghost"
+                data-toggle-playlist-switch
+                aria-expanded="false"
+                aria-controls="vinyl-playlist-switch"
+              >
                 <span>换个歌单</span>
               </button>
             </div>
 
             <!-- Live Playlist Switcher -->
-            <div class="playlist-switch-box" data-playlist-switch-box>
+            <div class="playlist-switch-box" id="vinyl-playlist-switch" data-playlist-switch-box>
               <input
                 type="text"
                 class="playlist-switch-input"
                 data-playlist-switch-input
+                aria-label="网易云歌单链接或编号"
                 placeholder="粘贴网易云歌单链接或编号…"
               />
               <button type="button" class="box lbl" data-apply-playlist-switch>载入</button>
@@ -286,25 +309,37 @@ const defaultPlaylistUrl = `https://music.163.com/#/playlist?id=${MUSIC_CONFIG.p
           <!-- Dual-View Panel: Tracklist <-> Immersive Synced Lyrics -->
           <div class="tracklist-panel">
             <div class="tracklist-head">
-              <div class="vinyl-tab-group" role="tablist" aria-label="歌单与歌词切换">
-                <button type="button" class="vinyl-pane-tab is-active" data-vinyl-tab="list" role="tab">
+              <div class="vinyl-tab-group" role="group" aria-label="歌单与歌词切换">
+                <button
+                  type="button"
+                  class="vinyl-pane-tab is-active"
+                  data-vinyl-tab="list"
+                  aria-controls="vinyl-pane-list"
+                  aria-pressed="true"
+                >
                   歌单列表
                 </button>
-                <button type="button" class="vinyl-pane-tab" data-vinyl-tab="lyrics" role="tab">
+                <button
+                  type="button"
+                  class="vinyl-pane-tab"
+                  data-vinyl-tab="lyrics"
+                  aria-controls="vinyl-pane-lyrics"
+                  aria-pressed="false"
+                >
                   沉浸歌词
                 </button>
               </div>
               <span class="lbl hide-xs" style="color:var(--muted)">点击曲目或歌词行跳转</span>
             </div>
 
-            <div class="tracklist-scroll" data-vinyl-pane="list" data-vinyl-list>
+            <div class="tracklist-scroll" id="vinyl-pane-list" data-vinyl-pane="list" data-vinyl-list>
               <div class="vinyl-loading">
                 <span class="vinyl-spinner" aria-hidden="true"></span>
                 <span>等待载入网易云歌单…</span>
               </div>
             </div>
 
-            <div class="lyrics-stage is-hidden" data-vinyl-pane="lyrics" data-lyrics-stage>
+            <div class="lyrics-stage is-hidden" id="vinyl-pane-lyrics" data-vinyl-pane="lyrics" data-lyrics-stage>
               <div class="lyrics-empty">开始播放后将同步滚动歌词…</div>
             </div>
           </div>

@@ -2,6 +2,7 @@
 import { getImage } from "astro:assets";
 import { getCollection } from "astro:content";
 import avatarImg from "../assets/avatar.png";
+import font400Url from "../assets/fonts/lxgw-975-yuan-400.woff2?url";
 import vinylSleeveImg from "../assets/vinyl-sleeve-cover.jpg";
 import { MUSIC_CONFIG } from "../config/music";
 import { currentSolarTerm } from "../scripts/solar-term";
@@ -220,6 +221,8 @@ const searchIndex = {
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preload" as="image" href={avatarWebp.src} fetchpriority="high" />
     <link rel="preload" as="image" href={vinylSleeveWebp.src} />
+    <!-- Body weight is needed for first text paint; the 700 heading cut loads with swap. -->
+    <link rel="preload" as="font" type="font/woff2" href={font400Url} crossorigin />
     <!-- Dialog contents are in the HTML, while their layout styles load on demand. -->
     <style is:inline>[role="dialog"][aria-hidden="true"] { display: none; }</style>
     <!-- Anti-FOUC theme bootstrap before first paint -->
@@ -294,7 +297,9 @@ const searchIndex = {
           id="btn-vinyl"
           class="ctrl-btn vinyl-top-btn"
           data-open-modal="vinyl"
-          aria-pressed="false"
+          aria-haspopup="dialog"
+          aria-controls="modal-vinyl"
+          aria-expanded="false"
           aria-label="打开网易云黑胶唱片机"
           title="网易云黑胶唱片机 (M)"
         >
@@ -354,7 +359,7 @@ const searchIndex = {
           <span class="ctrl-label">晴日</span>
         </button>
 
-        <button type="button" class="ctrl-btn" data-open-modal="search" aria-label="站内检索" title="站内检索 (/)">
+        <button type="button" class="ctrl-btn" data-open-modal="search" aria-haspopup="dialog" aria-controls="modal-search" aria-expanded="false" aria-label="站内检索" title="站内检索 (/)">
           <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
             <circle cx="8" cy="8" r="4.8" />
             <path d="M11.6 11.6L15.5 15.5" stroke-linecap="round" />
@@ -390,7 +395,7 @@ const searchIndex = {
 
       <!-- 01. Polaroid Profile Card (About Me) -->
       <div class="hanger" data-action="about">
-        <button type="button" class="hanger-btn" aria-label="打开个人信息：关于 CHENHUI">
+        <button type="button" class="hanger-btn" aria-haspopup="dialog" aria-controls="modal-about" aria-expanded="false" aria-label="打开个人信息：关于 CHENHUI">
           <!-- Wooden Clothespin SVG with baked vector shadow -->
           <svg class="clothespin" viewBox="0 0 26 44" aria-hidden="true">
             <rect x="8.5" y="4" width="12" height="38" rx="2.5" fill="rgba(24,16,10,0.18)" />
@@ -422,7 +427,7 @@ const searchIndex = {
             </div>
             <div class="hang-tag lbl">
               <span class="hang-num">01</span>
-              <span>关于我 / ABOUT</span>
+              <span>关于我<span class="hang-tag-en"> / ABOUT</span></span>
             </div>
           </div>
         </button>
@@ -430,7 +435,7 @@ const searchIndex = {
 
       <!-- 02. Centerpiece 3D Hardcover Book (Blog Anthology) -->
       <div class="hanger" data-action="book">
-        <button type="button" class="hanger-btn" aria-label="翻开博客书册：CHENHUI 随想录">
+        <button type="button" class="hanger-btn" aria-haspopup="dialog" aria-controls="modal-book" aria-expanded="false" aria-label="翻开博客书册：CHENHUI 随想录">
           <!-- Centered heavy brass-spring wooden book clip locked directly onto the rope node -->
           <svg class="clothespin clothespin-book" viewBox="0 0 32 46" aria-hidden="true">
             <rect x="9.5" y="4" width="16" height="40" rx="3" fill="rgba(20,14,10,0.22)" />
@@ -472,7 +477,7 @@ const searchIndex = {
             </div>
             <div class="hang-tag lbl">
               <span class="hang-num">02</span>
-              <span>博客书册 / JOURNAL</span>
+              <span>博客书册<span class="hang-tag-en"> / JOURNAL</span></span>
             </div>
           </div>
         </button>
@@ -480,7 +485,7 @@ const searchIndex = {
 
       <!-- 03. Layered Memo Slips (Murmurs) -->
       <div class="hanger" data-action="murmur">
-        <button type="button" class="hanger-btn" aria-label="展开碎碎念便签墙">
+        <button type="button" class="hanger-btn" aria-haspopup="dialog" aria-controls="modal-murmur" aria-expanded="false" aria-label="展开碎碎念便签墙">
           <svg class="clothespin" viewBox="0 0 24 44" aria-hidden="true">
             <rect x="6" y="2" width="12" height="39" rx="2.5" fill="#C9A276" stroke="#6E4E2E" stroke-width="1.2" />
             <line x1="12" y1="3" x2="12" y2="39" stroke="#8C6740" stroke-width="1" opacity="0.65" />
@@ -506,7 +511,7 @@ const searchIndex = {
             </div>
             <div class="hang-tag lbl">
               <span class="hang-num">03</span>
-              <span>碎碎念 / MURMUR</span>
+              <span>碎碎念<span class="hang-tag-en"> / MURMUR</span></span>
             </div>
           </div>
         </button>
@@ -514,7 +519,7 @@ const searchIndex = {
 
       <!-- 04. Vintage Airmail Postcard (Friends) -->
       <div class="hanger" data-action="friends">
-        <button type="button" class="hanger-btn" aria-label="打开朋友们明信片盒">
+        <button type="button" class="hanger-btn" aria-haspopup="dialog" aria-controls="modal-friends" aria-expanded="false" aria-label="打开朋友们明信片盒">
           <svg class="clothespin" viewBox="0 0 24 44" aria-hidden="true">
             <rect x="6" y="2" width="12" height="39" rx="2.5" fill="#C9A276" stroke="#6E4E2E" stroke-width="1.2" />
             <line x1="12" y1="3" x2="12" y2="39" stroke="#8C6740" stroke-width="1" opacity="0.65" />
@@ -544,7 +549,7 @@ const searchIndex = {
             </div>
             <div class="hang-tag lbl">
               <span class="hang-num">04</span>
-              <span>朋友们 / FRIENDS</span>
+              <span>朋友们<span class="hang-tag-en"> / FRIENDS</span></span>
             </div>
           </div>
         </button>
@@ -552,7 +557,7 @@ const searchIndex = {
 
       <!-- 05. Vintage LP Vinyl Record Sleeve (NetEase Music Player) -->
       <div class="hanger" data-action="vinyl">
-        <div class="hanger-btn" role="button" tabindex="0" aria-label="打开网易云黑胶留声机">
+        <div class="hanger-btn">
           <svg class="clothespin" viewBox="0 0 26 44" aria-hidden="true">
             <rect x="8.5" y="4" width="12" height="38" rx="2.5" fill="rgba(24,16,10,0.18)" />
             <rect x="7" y="2" width="12" height="39" rx="2.5" fill="#C9A276" stroke="#6E4E2E" stroke-width="1.2" />
@@ -609,7 +614,7 @@ const searchIndex = {
 
             <div class="hang-tag lbl">
               <span class="hang-num">05</span>
-              <span>留声机 / VINYL</span>
+              <span>留声机<span class="hang-tag-en"> / VINYL</span></span>
             </div>
           </div>
         </div>
@@ -632,11 +637,11 @@ const searchIndex = {
       </div>
 
       <nav class="quick-nav" aria-label="快捷入口">
-        <button type="button" class="quick-pill" data-open-modal="about"><span class="q-idx">01</span> 关于</button>
-        <button type="button" class="quick-pill" data-open-modal="book"><span class="q-idx">02</span> 翻开书册</button>
-        <button type="button" class="quick-pill" data-open-modal="murmur"><span class="q-idx">03</span> 碎碎念</button>
-        <button type="button" class="quick-pill" data-open-modal="friends"><span class="q-idx">04</span> 友链</button>
-        <button type="button" class="quick-pill" data-open-modal="vinyl"><span class="q-idx">05</span> 留声机</button>
+        <button type="button" class="quick-pill" data-open-modal="about" aria-haspopup="dialog" aria-controls="modal-about" aria-expanded="false"><span class="q-idx">01</span> 关于</button>
+        <button type="button" class="quick-pill" data-open-modal="book" aria-haspopup="dialog" aria-controls="modal-book" aria-expanded="false"><span class="q-idx">02</span> 翻开书册</button>
+        <button type="button" class="quick-pill" data-open-modal="murmur" aria-haspopup="dialog" aria-controls="modal-murmur" aria-expanded="false"><span class="q-idx">03</span> 碎碎念</button>
+        <button type="button" class="quick-pill" data-open-modal="friends" aria-haspopup="dialog" aria-controls="modal-friends" aria-expanded="false"><span class="q-idx">04</span> 友链</button>
+        <button type="button" class="quick-pill" data-open-modal="vinyl" aria-haspopup="dialog" aria-controls="modal-vinyl" aria-expanded="false"><span class="q-idx">05</span> 留声机</button>
       </nav>
     </footer>
 

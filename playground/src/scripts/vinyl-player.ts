@@ -142,6 +142,9 @@ export class VinylPlayerEngine {
   private specBars = new Float32Array(28);
   private eqCanvas: HTMLCanvasElement | null = null;
   private eqCtx: CanvasRenderingContext2D | null = null;
+  private eqW = 168;
+  private eqH = 44;
+  private lastMeterTs = -1;
   private vuNeedleL: HTMLElement | null = null;
   private vuNeedleR: HTMLElement | null = null;
   private tonearmEl: HTMLElement | null = null;
@@ -340,8 +343,28 @@ export class VinylPlayerEngine {
       this.hydratePendingTrack();
       this.syncTimeProgressUi();
       this.syncActiveLyricUi(true);
+      this.syncEqCanvas();
       this.startMeterLoop();
     }
+  }
+
+  /** Match the spectrum canvas backing store to its CSS size x DPR (crisp on retina). */
+  private syncEqCanvas(): void {
+    const canvas = this.eqCanvas;
+    const ctx = this.eqCtx;
+    if (!canvas || !ctx) return;
+    const cw = canvas.clientWidth || 168;
+    const ch = canvas.clientHeight || 44;
+    const scale = Math.min(window.devicePixelRatio || 1, 2);
+    const bw = Math.max(1, Math.round(cw * scale));
+    const bh = Math.max(1, Math.round(ch * scale));
+    if (canvas.width !== bw || canvas.height !== bh) {
+      canvas.width = bw;
+      canvas.height = bh;
+    }
+    this.eqW = cw;
+    this.eqH = ch;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
   }
 
   private startMeterLoop(): void {
@@ -353,6 +376,12 @@ export class VinylPlayerEngine {
         this.meterRaf = 0;
         return;
       }
+      // Analog needles + 28 bars are tuned for 60Hz; skip alternate 120Hz frames.
+      if (this.lastMeterTs >= 0 && now - this.lastMeterTs < 15) {
+        this.meterRaf = requestAnimationFrame(draw);
+        return;
+      }
+      this.lastMeterTs = now;
       const t = now * 0.001;
       const volScale = 0.35 + this.audio.volume * 0.65;
 
@@ -383,8 +412,8 @@ export class VinylPlayerEngine {
 
       // 2. 28-Bar Harmonic Spectrum Canvas (2-batch fill passes: accent + gold)
       if (this.eqCanvas && this.eqCtx) {
-        const w = this.eqCanvas.width;
-        const h = this.eqCanvas.height;
+        const w = this.eqW;
+        const h = this.eqH;
         const ctx = this.eqCtx;
         ctx.clearRect(0, 0, w, h);
 
@@ -447,6 +476,7 @@ export class VinylPlayerEngine {
       cancelAnimationFrame(this.meterRaf);
       this.meterRaf = 0;
     }
+    this.lastMeterTs = -1;
   }
 
   private setStatus(msg: string, isWarn = false): void {
@@ -656,7 +686,8 @@ export class VinylPlayerEngine {
       rows.forEach((el, idx) => el.classList.toggle("is-current", idx === found));
       const activeEl = rows[found];
       if (scroll && activeEl && this.lyricFullListEl.offsetParent) {
-        activeEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+        activeEl.scrollIntoView({ behavior, block: "center" });
       }
     }
   }
@@ -824,7 +855,6 @@ export class VinylPlayerEngine {
     this.platter?.classList.toggle("is-rpm45", this.rpm45);
     this.modal.classList.toggle("is-playing", this.isPlaying);
     this.topBtn?.classList.toggle("is-playing", this.isPlaying);
-    this.topBtn?.setAttribute("aria-pressed", String(this.isPlaying));
     this.hangCard?.classList.toggle("is-playing", this.isPlaying);
     document.querySelectorAll<HTMLElement>(".book-vinyl-btn").forEach((b) => {
       b.classList.toggle("is-playing", this.isPlaying);
@@ -1108,7 +1138,11 @@ export class VinylPlayerEngine {
       btn.addEventListener("click", () => {
         this.sound.clipClick();
         const target = btn.dataset.vinylTab;
-        panelTabs.forEach((b) => b.classList.toggle("is-active", b === btn));
+        panelTabs.forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle("is-active", active);
+          b.setAttribute("aria-pressed", String(active));
+        });
         trackPane?.classList.toggle("is-hidden", target !== "list");
         lyricPane?.classList.toggle("is-hidden", target !== "lyrics");
       });
@@ -1146,6 +1180,7 @@ export class VinylPlayerEngine {
       "resize",
       () => {
         this.wakeRect = null;
+        if (this.modal.classList.contains("is-open")) this.syncEqCanvas();
       },
       { passive: true }
     );
@@ -1181,13 +1216,33 @@ export class VinylPlayerEngine {
     // Mini toggle click is delegated via studio-main.ts to avoid duplicate toggles on lazy init
 
     // Custom NetEase playlist switcher
-    this.modal.querySelector("[data-toggle-playlist-switch]")?.addEventListener("click", () => {
+    const switchToggle = this.modal.querySelector<HTMLButtonElement>("[data-toggle-playlist-switch]");
+    const isSwitchOpen = () => Boolean(this.switchBoxEl?.classList.contains("is-open"));
+    const closeSwitch = (restoreFocus: boolean) => {
+      if (!isSwitchOpen()) return;
+      this.switchBoxEl?.classList.remove("is-open");
+      switchToggle?.setAttribute("aria-expanded", "false");
+      if (restoreFocus) switchToggle?.focus({ preventScroll: true });
+    };
+
+    switchToggle?.addEventListener("click", () => {
       this.sound.clipClick();
-      this.switchBoxEl?.classList.toggle("is-open");
-      if (this.switchBoxEl?.classList.contains("is-open")) {
+      const open = this.switchBoxEl?.classList.toggle("is-open") ?? false;
+      switchToggle.setAttribute("aria-expanded", String(open));
+      if (open) {
         this.switchInputEl?.focus();
+      } else {
+        switchToggle.focus({ preventScroll: true });
       }
     });
+
+    // Escape closes only the switcher popover instead of the whole turntable.
+    this.modal.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !isSwitchOpen()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeSwitch(true);
+    }, true);
 
     const applySwitch = () => {
       if (!this.switchInputEl) return;
@@ -1202,7 +1257,7 @@ export class VinylPlayerEngine {
       } catch {
         // ignore
       }
-      this.switchBoxEl?.classList.remove("is-open");
+      closeSwitch(true);
       this.switchInputEl.value = "";
       this.loadPlaylist(parsed);
     };
@@ -1222,7 +1277,7 @@ export class VinylPlayerEngine {
       } catch {
         // ignore
       }
-      this.switchBoxEl?.classList.remove("is-open");
+      closeSwitch(true);
       this.loadPlaylist(this.config.playlistId);
     });
   }

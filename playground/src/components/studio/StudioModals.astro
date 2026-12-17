@@ -53,6 +53,22 @@ const tilts = ["-1.1deg", "0.9deg", "-0.7deg", "1.2deg"];
       <span class="sheet-title-en">PERSONAL DOSSIER · 01</span>
     </div>
     <div class="sheet-top-right">
+      <button
+        type="button"
+        class="ctrl-btn theme-toggle-btn"
+        data-theme-toggle
+        aria-pressed="false"
+        aria-label="切换到暗色主题"
+        title="切换明暗主题 (T)"
+      >
+        <svg class="theme-ico theme-ico-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <path d="M13.2 9.6A5.4 5.4 0 0 1 6.4 2.8a5.4 5.4 0 1 0 6.8 6.8Z" stroke-linejoin="round" />
+        </svg>
+        <svg class="theme-ico theme-ico-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <circle cx="8" cy="8" r="2.9" />
+          <path d="M8 1.3v1.5M8 13.2v1.5M1.3 8h1.5M13.2 8h1.5M3.3 3.3l1 1M11.7 11.7l1 1M12.7 3.3l-1 1M4.3 11.7l-1 1" stroke-linecap="round" />
+        </svg>
+      </button>
       <span class="lbl hide-xs" style="color:var(--muted)">CHENHUI · 01</span>
     </div>
   </header>
@@ -186,7 +202,14 @@ const tilts = ["-1.1deg", "0.9deg", "-0.7deg", "1.2deg"];
               height="106"
               loading="lazy"
               decoding="async"
+              data-ghchart
             />
+            <a
+              class="gh-fallback"
+              href="https://github.com/CHENHUI-X"
+              target="_blank"
+              rel="noopener noreferrer"
+            >贡献图暂时无法加载 · 前往 GitHub 查看 ↗</a>
           </div>
 
           <div class="social-row">
@@ -246,6 +269,22 @@ const tilts = ["-1.1deg", "0.9deg", "-0.7deg", "1.2deg"];
       <span class="sheet-title-en">LOOSE MEMOS · 03</span>
     </div>
     <div class="sheet-top-right">
+      <button
+        type="button"
+        class="ctrl-btn theme-toggle-btn"
+        data-theme-toggle
+        aria-pressed="false"
+        aria-label="切换到暗色主题"
+        title="切换明暗主题 (T)"
+      >
+        <svg class="theme-ico theme-ico-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <path d="M13.2 9.6A5.4 5.4 0 0 1 6.4 2.8a5.4 5.4 0 1 0 6.8 6.8Z" stroke-linejoin="round" />
+        </svg>
+        <svg class="theme-ico theme-ico-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <circle cx="8" cy="8" r="2.9" />
+          <path d="M8 1.3v1.5M8 13.2v1.5M1.3 8h1.5M13.2 8h1.5M3.3 3.3l1 1M11.7 11.7l1 1M12.7 3.3l-1 1M4.3 11.7l-1 1" stroke-linecap="round" />
+        </svg>
+      </button>
       <span class="lbl hide-xs" style="color:var(--muted)">CHENHUI · 03</span>
     </div>
   </header>
@@ -266,6 +305,7 @@ const tilts = ["-1.1deg", "0.9deg", "-0.7deg", "1.2deg"];
             <article
               class:list={["pin-note", { "pin-note--wide": item.images.length >= 2 }]}
               style={`--rot: ${tilts[idx % tilts.length]}`}
+              data-murmur-date={item.date}
             >
               <div class="pin-note-head">
                 <time class="pin-date">{item.date}</time>
@@ -347,6 +387,22 @@ const tilts = ["-1.1deg", "0.9deg", "-0.7deg", "1.2deg"];
       <span class="sheet-title-en">POSTCARD BOX · 04</span>
     </div>
     <div class="sheet-top-right">
+      <button
+        type="button"
+        class="ctrl-btn theme-toggle-btn"
+        data-theme-toggle
+        aria-pressed="false"
+        aria-label="切换到暗色主题"
+        title="切换明暗主题 (T)"
+      >
+        <svg class="theme-ico theme-ico-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <path d="M13.2 9.6A5.4 5.4 0 0 1 6.4 2.8a5.4 5.4 0 1 0 6.8 6.8Z" stroke-linejoin="round" />
+        </svg>
+        <svg class="theme-ico theme-ico-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <circle cx="8" cy="8" r="2.9" />
+          <path d="M8 1.3v1.5M8 13.2v1.5M1.3 8h1.5M13.2 8h1.5M3.3 3.3l1 1M11.7 11.7l1 1M12.7 3.3l-1 1M4.3 11.7l-1 1" stroke-linecap="round" />
+        </svg>
+      </button>
       <span class="lbl hide-xs" style="color:var(--muted)">CHENHUI · 04</span>
     </div>
   </header>
@@ -400,7 +456,7 @@ const tilts = ["-1.1deg", "0.9deg", "-0.7deg", "1.2deg"];
         <div class="exchange-actions">
           <button type="button" id="btn-copy-email" class="box lbl">复制邮箱</button>
           <a href="mailto:chenhui2422.xu@gmail.com" class="social-chip">写邮件 ↗</a>
-          <span id="copy-email-toast" class="copy-toast" role="status" aria-live="polite">已复制到剪贴板</span>
+          <span id="copy-email-toast" class="copy-toast" role="status" aria-live="polite"></span>
         </div>
       </div>
     </div>
@@ -432,6 +488,22 @@ const tilts = ["-1.1deg", "0.9deg", "-0.7deg", "1.2deg"];
       <span class="sheet-title-en">ARCHIVE SEARCH</span>
     </div>
     <div class="sheet-top-right">
+      <button
+        type="button"
+        class="ctrl-btn theme-toggle-btn"
+        data-theme-toggle
+        aria-pressed="false"
+        aria-label="切换到暗色主题"
+        title="切换明暗主题 (T)"
+      >
+        <svg class="theme-ico theme-ico-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <path d="M13.2 9.6A5.4 5.4 0 0 1 6.4 2.8a5.4 5.4 0 1 0 6.8 6.8Z" stroke-linejoin="round" />
+        </svg>
+        <svg class="theme-ico theme-ico-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <circle cx="8" cy="8" r="2.9" />
+          <path d="M8 1.3v1.5M8 13.2v1.5M1.3 8h1.5M13.2 8h1.5M3.3 3.3l1 1M11.7 11.7l1 1M12.7 3.3l-1 1M4.3 11.7l-1 1" stroke-linecap="round" />
+        </svg>
+      </button>
       <span class="lbl hide-xs" style="color:var(--muted)">⌘K</span>
     </div>
   </header>
@@ -443,16 +515,18 @@ const tilts = ["-1.1deg", "0.9deg", "-0.7deg", "1.2deg"];
           <circle cx="8" cy="8" r="5" />
           <path d="M11.8 11.8L16 16" stroke-linecap="round" />
         </svg>
+        <label class="sr-only" for="studio-search-input">搜索随笔、关键词、标签或碎碎念</label>
         <input
           id="studio-search-input"
           type="search"
           class="search-input"
           placeholder="搜索随笔、关键词、标签或碎碎念..."
           autocomplete="off"
+          aria-describedby="studio-search-meta"
         />
       </div>
-      <div id="studio-search-meta" class="lbl search-meta"></div>
-      <div id="studio-search-results" class="search-results"></div>
+      <div id="studio-search-meta" class="lbl search-meta" role="status" aria-live="polite"></div>
+      <div id="studio-search-results" class="search-results" role="region" aria-label="搜索结果"></div>
     </div>
   </div>
 </section>
