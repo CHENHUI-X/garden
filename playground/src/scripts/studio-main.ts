@@ -387,7 +387,7 @@ function initStudio(): void {
     // 1) Clothesline physics + dust + canvas (automatically pauses when modal open).
     // Physics is fixed at 60Hz, so every tier steps at 60Hz: 120Hz/144Hz displays
     // redraw every 2nd/3rd frame with the elapsed dt, cutting canvas work ~90%.
-    if (!activeModal && now - lastTickTs >= 15) {
+    if (!activeModal && now - lastTickTs >= 12.5) {
       const tickDt = Math.min(0.032, (now - (lastTickTs || now - 16)) / 1000 || 0.016);
       lastTickTs = now;
       clothesline.tick(tickDt, now, idleMode);
@@ -492,7 +492,8 @@ function initStudio(): void {
   if (dossierCard) {
     const tiltWrap = dossierCard.querySelector<HTMLElement>(".dossier-tilt");
     const glows: HTMLElement[] = [];
-    let glowPosition = "";
+    let glowFrontPos = "";
+    let glowBackPos = "";
     let curRx = 0;
     let curRy = 0;
     let tgtRx = 0;
@@ -502,9 +503,11 @@ function initStudio(): void {
 
     const stepTilt = (now: number) => {
       tiltRaf = 0;
-      if (glowPosition) {
-        for (const glow of glows) glow.style.transform = glowPosition;
-        glowPosition = "";
+      if (glowFrontPos) {
+        if (glows[0]) glows[0].style.transform = glowFrontPos;
+        if (glows[1]) glows[1].style.transform = glowBackPos;
+        glowFrontPos = "";
+        glowBackPos = "";
       }
       const dt = Math.min(0.05, (now - lastTs) / 1000 || 0.016);
       lastTs = now;
@@ -558,7 +561,9 @@ function initStudio(): void {
           const ny = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
           tgtRx = (0.5 - ny) * 11;
           tgtRy = (nx - 0.5) * 13;
-          glowPosition = `translate3d(${nx * r.width}px, ${ny * r.height}px, 0)`;
+          const gy = (ny * r.height).toFixed(1);
+          glowFrontPos = `translate3d(${(nx * r.width).toFixed(1)}px, ${gy}px, 0)`;
+          glowBackPos = `translate3d(${((1 - nx) * r.width).toFixed(1)}px, ${gy}px, 0)`;
           wakeTilt();
         },
         { passive: true }
@@ -642,6 +647,7 @@ function initStudio(): void {
     if (mode === "abort") return;
     if (mode === "top") {
       returnToModalKey = null;
+      document.documentElement.classList.remove("has-modal-open");
       if (window.location.search) {
         try {
           window.history.replaceState(null, "", "/");
@@ -666,6 +672,7 @@ function initStudio(): void {
       return;
     }
     // Parent vanished while the child was open: fall back to a clean homepage state.
+    document.documentElement.classList.remove("has-modal-open");
     setBackgroundInert(false);
     clothesline.setPaused(false);
     setGazePaused(stage, false);
@@ -727,6 +734,7 @@ function initStudio(): void {
 
     closingModal = null;
     activeModal = modal;
+    document.documentElement.classList.add("has-modal-open");
     modal.inert = false;
     if (!wasOpen && !resumed) lastTriggerEl = sourceEl || null;
     syncModalTriggers(key, true);
@@ -768,8 +776,6 @@ function initStudio(): void {
         const selector = key === "search" ? "#studio-search-input" : "[data-close-modal]";
         modal.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
       }
-      // Focus reads layout, so release the remaining rows only after it.
-      modal.classList.remove("is-opening");
       if (key === "about") {
         runCountUp(modal);
         if (finePointer) initGaze(modal);
@@ -777,6 +783,7 @@ function initStudio(): void {
       }
     };
     if (reducedMotion || resumed) {
+      modal.classList.remove("is-opening");
       finishLayout();
     } else {
       requestAnimationFrame(() => requestAnimationFrame(finishLayout));
@@ -801,7 +808,16 @@ function initStudio(): void {
       }
     );
     activeAnim = anim;
-    anim.onfinish = () => {
+    const revealOpeningFallback = window.setTimeout(() => {
+      if (token === modalToken && activeModal === modal) {
+        modal.classList.remove("is-opening");
+      }
+    }, (resumed ? 280 : 400) + 60);
+    const finishOpenAnim = () => {
+      window.clearTimeout(revealOpeningFallback);
+      if (token === modalToken && activeModal === modal) {
+        modal.classList.remove("is-opening");
+      }
       if (activeAnim !== anim) return;
       activeAnim = null;
       anim.onfinish = null;
@@ -812,6 +828,8 @@ function initStudio(): void {
         // ignore
       }
     };
+    anim.onfinish = finishOpenAnim;
+    anim.oncancel = finishOpenAnim;
   }
 
   function openModal(key: string, sourceEl?: HTMLElement | null, slug?: string): void {
@@ -860,6 +878,7 @@ function initStudio(): void {
     modal.inert = true;
 
     if (!isNested) {
+      document.documentElement.classList.remove("has-modal-open");
       // Release the page as soon as closing starts: clicks, Esc and tabbing
       // work immediately, and the exit animation renders above the live page.
       setBackgroundInert(false);
@@ -987,7 +1006,10 @@ function initStudio(): void {
       return;
     }
     if (activeModal === bookModal) {
-      if (e.key === "ArrowRight" || e.key === "PageDown") {
+      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        openModal("vinyl", modal.querySelector<HTMLElement>(".book-vinyl-btn"));
+      } else if (e.key === "ArrowRight" || e.key === "PageDown") {
         e.preventDefault();
         bookInst?.step(1);
       } else if (e.key === "ArrowLeft" || e.key === "PageUp") {

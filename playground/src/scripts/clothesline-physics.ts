@@ -825,8 +825,8 @@ export class ClotheslineEngine {
               const ny = Math.max(0, Math.min(1, (this.py - item.cachedTop) / item.cachedH));
               item.targetRx = (0.5 - ny) * 10;
               item.targetRy = (nx - 0.5) * 12;
-              item.sheenX = nx * 100;
-              item.sheenY = ny * 100;
+              item.sheenX = (nx - 0.5) * 160;
+              item.sheenY = (ny - 0.5) * 180;
               item.tiltDirty = true;
             }
           }
@@ -992,8 +992,8 @@ export class ClotheslineEngine {
       item.el.classList.add("is-tilting");
       item.innerEl.style.transform = `translate3d(0,-7px,0) scale(1.03) rotateX(${item.tiltRx.toFixed(2)}deg) rotateY(${item.tiltRy.toFixed(2)}deg)`;
       if (item.sheenEl) {
-        item.sheenEl.style.setProperty("--mx", `${item.sheenX.toFixed(1)}%`);
-        item.sheenEl.style.setProperty("--my", `${item.sheenY.toFixed(1)}%`);
+        item.sheenEl.style.setProperty("--sx", `${item.sheenX.toFixed(1)}px`);
+        item.sheenEl.style.setProperty("--sy", `${item.sheenY.toFixed(1)}px`);
       }
       if (Math.abs(item.targetRx - item.tiltRx) < 0.04 && Math.abs(item.targetRy - item.tiltRy) < 0.04) {
         item.tiltDirty = false;
@@ -1021,10 +1021,11 @@ export class ClotheslineEngine {
         let windX = 0;
         let windY = 0;
         if (withWind && !this.reducedMotion) {
-          const wave = Math.sin(this.time * 1.15 + i * 0.28 + r * 1.7);
-          const gust = Math.sin(this.time * 0.42) * 0.5 + 0.5;
-          windX = wave * 0.042 * (0.4 + gust);
-          windY = Math.cos(this.time * 0.9 + i * 0.35) * 0.018;
+          const swell = Math.sin(this.time * 0.42 + r * 0.9) * 0.5 + 0.5;
+          const gustRipple = Math.sin(this.time * 1.15 + i * 0.28 + r * 1.7);
+          const fineFlutter = Math.sin(this.time * 2.35 - i * 0.41 + r * 2.3) * 0.35;
+          windX = (gustRipple + fineFlutter) * 0.036 * (0.45 + swell * 0.85);
+          windY = (Math.cos(this.time * 0.9 + i * 0.35 + r) * 0.015) + Math.sin(this.time * 1.8 + i * 0.2) * 0.006;
         }
 
         n.x += vx + windX;
@@ -1166,7 +1167,7 @@ export class ClotheslineEngine {
     // 0. Interactive spring stationery dot-matrix.
     // Only paint the dots displaced by the pointer.
     if (this.springDotsActive && this.activeDots.length > 0) {
-      const accentRgb = this.isDark ? "229, 106, 82" : "200, 75, 49";
+      ctx.fillStyle = this.isDark ? "rgb(229, 106, 82)" : "rgb(200, 75, 49)";
       for (let a = 0; a < this.activeDots.length; a++) {
         const i = this.activeDots[a];
         const ux = this.dotUx[i];
@@ -1175,7 +1176,6 @@ export class ClotheslineEngine {
         if (disp <= 1.2) continue;
         const x = this.dotX[i] + ux;
         const y = this.dotY[i] + uy;
-        ctx.fillStyle = `rgb(${accentRgb})`;
         ctx.globalAlpha = Math.min(0.45, this.dotAlpha[i] * (0.11 + disp * 0.025));
         const s = disp > 4 ? 2.4 : 2;
         ctx.fillRect(x - s * 0.5, y - s * 0.5, s, s);
@@ -1232,13 +1232,11 @@ export class ClotheslineEngine {
       ctx.strokeStyle = ropeMain;
       ctx.stroke(path);
 
-      // Twisted braid texture highlight; the dash offset drifts slowly so the fibre reads as alive.
+      // Static twisted braid highlight along the linen fibre (no moving ant-march)
       ctx.lineWidth = 1.1;
       ctx.strokeStyle = ropeBraid;
-      ctx.setLineDash([4, 6]);
-      ctx.lineDashOffset = -(nowMs * 0.006) % 10;
+      ctx.setLineDash([5, 7]);
       ctx.stroke(path);
-      ctx.lineDashOffset = 0;
       ctx.setLineDash([]);
 
       // Left & right brass wall anchors

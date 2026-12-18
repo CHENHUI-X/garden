@@ -2,8 +2,10 @@
 // also lets the browser prepare media playback off the interaction path.
 export class StudioSound {
   private click = new Audio("/sounds/clipClick.mp3");
-  private effect?: HTMLAudioElement;
-  private flip?: HTMLAudioElement;
+  private ctx: AudioContext | null = null;
+  private buffers = new Map<string, AudioBuffer>();
+  private loadingBuffers = new Map<string, Promise<AudioBuffer | null>>();
+  private fallbackPool = new Map<string, HTMLAudioElement>();
   private ambience?: HTMLAudioElement;
   private lastNotchTs = 0;
   public enabled = true;
@@ -28,11 +30,48 @@ export class StudioSound {
       this.clipClick();
     } else {
       this.click.pause();
-      this.effect?.pause();
-      this.flip?.pause();
+      for (const el of this.fallbackPool.values()) el.pause();
       this.setVinylAmbience(false);
     }
     return this.enabled;
+  }
+
+  private ensureContext(): AudioContext | null {
+    if (this.ctx) {
+      if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
+      return this.ctx;
+    }
+    const Ctor = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return null;
+    try {
+      this.ctx = new Ctor();
+      if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
+      return this.ctx;
+    } catch {
+      return null;
+    }
+  }
+
+  private loadBuffer(name: string): Promise<AudioBuffer | null> {
+    const cached = this.buffers.get(name);
+    if (cached) return Promise.resolve(cached);
+    const inflight = this.loadingBuffers.get(name);
+    if (inflight) return inflight;
+    const ctx = this.ensureContext();
+    if (!ctx) return Promise.resolve(null);
+    const p = fetch(`/sounds/${name}.mp3`)
+      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error("fetch failed"))))
+      .then((ab) => ctx.decodeAudioData(ab))
+      .then((decoded) => {
+        this.buffers.set(name, decoded);
+        return decoded;
+      })
+      .catch(() => null)
+      .finally(() => {
+        this.loadingBuffers.delete(name);
+      });
+    this.loadingBuffers.set(name, p);
+    return p;
   }
 
   private start(player: HTMLAudioElement): void {
@@ -44,33 +83,79 @@ export class StudioSound {
     });
   }
 
-  private play(name: string, rate = 1, volume = 1): void {
-    if (!this.enabled || document.hidden) return;
-    const player = this.effect ??= new Audio();
-    const src = `/sounds/${name}.mp3`;
-    if (player.getAttribute("src") !== src) player.src = src;
-    else if (player.currentTime) player.currentTime = 0;
+  private playFallback(name: string, rate = 1, volume = 1): void {
+    let player = this.fallbackPool.get(name);
+    if (!player) {
+      player = new Audio(`/sounds/${name}.mp3`);
+      player.preload = "auto";
+      this.fallbackPool.set(name, player);
+    } else if (player.currentTime) {
+      player.currentTime = 0;
+    }
     player.preservesPitch = false;
     player.playbackRate = rate;
     player.volume = volume;
     this.start(player);
   }
 
+  private play(name: string, rate = 1, volume = 1): void {
+    if (!this.enabled || document.hidden) return;
+    const cached = this.buffers.get(name);
+    const ctx = this.ctx;
+    if (ctx && cached) {
+      if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+      try {
+        const src = ctx.createBufferSource();
+        src.buffer = cached;
+        src.playbackRate.value = rate;
+        if (volume < 0.99) {
+          const gain = ctx.createGain();
+          gain.gain.value = volume;
+          src.connect(gain);
+          gain.connect(ctx.destination);
+        } else {
+          src.connect(ctx.destination);
+        }
+        src.start();
+        return;
+      } catch {
+        // fall through to HTMLAudio fallback
+      }
+    }
+    this.playFallback(name, rate, volume);
+    // Warm Web Audio context & buffer off frame 1 so animation never contends with AudioContext init.
+    window.setTimeout(() => {
+      if (!this.enabled || document.hidden) return;
+      const warmCtx = this.ensureContext();
+      if (warmCtx && !this.buffers.has(name)) void this.loadBuffer(name);
+    }, 140);
+  }
+
   public clipClick(): void {
     if (!this.enabled || document.hidden) return;
+    if (this.buffers.has("clipClick")) {
+      this.play("clipClick");
+      return;
+    }
+    if (this.ctx) void this.loadBuffer("clipClick");
     if (this.click.currentTime) this.click.currentTime = 0;
     this.start(this.click);
   }
 
   public prepareBook(): void {
-    if (this.enabled) this.flip ??= new Audio("/sounds/pageFlip.mp3");
+    if (!this.enabled) return;
+    if (!this.fallbackPool.has("pageFlip")) {
+      const player = new Audio("/sounds/pageFlip.mp3");
+      player.preload = "auto";
+      this.fallbackPool.set("pageFlip", player);
+    }
+    if (this.ctx && !this.buffers.has("pageFlip")) {
+      void this.loadBuffer("pageFlip");
+    }
   }
 
   public pageFlip(): void {
-    if (!this.enabled || document.hidden) return;
-    const player = this.flip ??= new Audio("/sounds/pageFlip.mp3");
-    if (player.currentTime) player.currentTime = 0;
-    this.start(player);
+    this.play("pageFlip");
   }
 
   public vinylNeedleDrop(): void { this.play("vinylNeedleDrop"); }
