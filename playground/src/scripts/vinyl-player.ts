@@ -55,6 +55,14 @@ function parsePlaylistInput(raw: string): string | null {
   return match ? match[1] : null;
 }
 
+function optimizePicUrl(pic: string, size: number): string {
+  if (!pic) return "";
+  if (/^https?:\/\/p\d+\.music\.126\.net\//i.test(pic) && !pic.includes("?")) {
+    return `${pic}?param=${size}y${size}`;
+  }
+  return pic;
+}
+
 function parseLrc(raw: string): LyricLine[] {
   const lines: LyricLine[] = [];
   const regex = /\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g;
@@ -145,6 +153,11 @@ export class VinylPlayerEngine {
   private eqW = 168;
   private eqH = 44;
   private lastMeterTs = -1;
+  private platterAngle = 0;
+  private platterVel = 0;
+  private vinylDiscEl: HTMLElement | null = null;
+  private lyricRowEls: HTMLElement[] = [];
+  private activeLyricRowEl: HTMLElement | null = null;
   private vuNeedleL: HTMLElement | null = null;
   private vuNeedleR: HTMLElement | null = null;
   private tonearmEl: HTMLElement | null = null;
@@ -242,6 +255,7 @@ export class VinylPlayerEngine {
     this.miniPlayBtn = document.querySelector<HTMLButtonElement>("[data-mini-toggle]");
 
     this.platter = modal.querySelector<HTMLElement>("[data-vinyl-deck]");
+    this.vinylDiscEl = modal.querySelector<HTMLElement>(".vinyl-disc");
     this.coverImgs = Array.from(modal.querySelectorAll<HTMLImageElement>("[data-vinyl-cover]"));
     this.auraImg = modal.querySelector<HTMLImageElement>("[data-vinyl-aura]");
     this.tonearmEl = modal.querySelector<HTMLElement>(".vinyl-tonearm");
@@ -311,7 +325,8 @@ export class VinylPlayerEngine {
     this.pendingTrackHydrate = false;
     const track = this.tracks[this.currentIdx];
     if (!track) return;
-    if (this.auraImg && track.pic) this.auraImg.src = track.pic;
+    const auraUrl = optimizePicUrl(track.pic, 480);
+    if (this.auraImg && auraUrl) this.auraImg.src = auraUrl;
     this.audio.src = track.url;
     this.audio.playbackRate = this.rpm45 ? 1.12 : 1.0;
     this.audio.load();
@@ -368,22 +383,36 @@ export class VinylPlayerEngine {
   }
 
   private startMeterLoop(): void {
-    if (this.meterRaf) return;
+    if (this.meterRaf || document.hidden) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const draw = (now: number) => {
-      if (!this.modal.classList.contains("is-open")) {
+      if (!this.modal.classList.contains("is-open") || document.hidden) {
         this.meterRaf = 0;
+        this.lastMeterTs = -1;
         return;
       }
-      // Analog needles + 28 bars are tuned for 60Hz; skip alternate 120Hz frames.
-      if (this.lastMeterTs >= 0 && now - this.lastMeterTs < 15) {
+      // Analog needles + 28 bars + platter are tuned for 60Hz; skip alternate 120Hz frames.
+      if (this.lastMeterTs >= 0 && now - this.lastMeterTs < 12.5) {
         this.meterRaf = requestAnimationFrame(draw);
         return;
       }
+      const frameDt = Math.min(0.05, Math.max(0.004, this.lastMeterTs >= 0 ? (now - this.lastMeterTs) / 1000 : 0.016));
       this.lastMeterTs = now;
       const t = now * 0.001;
       const volScale = 0.35 + this.audio.volume * 0.65;
+
+      // 0. Smooth motor-torque angular velocity for the 12-inch vinyl platter (no 45 RPM jump)
+      const targetVel = this.isPlaying ? (this.rpm45 ? 42.35 : 25.71) : 0;
+      const velEase = 1 - Math.exp((this.isPlaying ? -5.8 : -2.4) * frameDt);
+      this.platterVel += (targetVel - this.platterVel) * velEase;
+      if (!this.isPlaying && this.platterVel < 0.08) this.platterVel = 0;
+      if (this.platterVel > 0) {
+        this.platterAngle = (this.platterAngle + this.platterVel * frameDt) % 360;
+        if (this.vinylDiscEl) {
+          this.vinylDiscEl.style.transform = `rotate(${this.platterAngle.toFixed(2)}deg)`;
+        }
+      }
 
       // 1. Dual Warm-Amber Analog VU Needles (smooth analog ballistic inertia)
       let targetL = -42;
@@ -405,7 +434,7 @@ export class VinylPlayerEngine {
       this.vuRight += (targetR - this.vuRight) * (this.isPlaying ? 0.24 : 0.12);
       if (Math.abs(targetL - this.vuLeft) < 0.05) this.vuLeft = targetL;
       if (Math.abs(targetR - this.vuRight) < 0.05) this.vuRight = targetR;
-      let moving = this.isPlaying || previousLeft !== this.vuLeft || previousRight !== this.vuRight;
+      let moving = this.isPlaying || this.platterVel > 0 || previousLeft !== this.vuLeft || previousRight !== this.vuRight;
 
       if (this.vuNeedleL) this.vuNeedleL.style.transform = `rotate(${this.vuLeft.toFixed(1)}deg)`;
       if (this.vuNeedleR) this.vuNeedleR.style.transform = `rotate(${this.vuRight.toFixed(1)}deg)`;
@@ -512,14 +541,14 @@ export class VinylPlayerEngine {
       }
       this.setStatus("");
 
-      for (const tpl of this.config.apiMirrors) {
+      const fetchMirror = async (tpl: string, ctrl: AbortController): Promise<VinylTrack[]> => {
         const apiUrl = tpl.replace("{id}", encodeURIComponent(id));
+        const timer = window.setTimeout(() => ctrl.abort(), 5500);
         try {
-          const res = await this.fetchWithTimeout(apiUrl, 5500);
-          if (!res.ok) continue;
+          const res = await fetch(apiUrl, { signal: ctrl.signal });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const json = await res.json();
-          if (!Array.isArray(json) || json.length === 0) continue;
-
+          if (!Array.isArray(json) || json.length === 0) throw new Error("empty");
           const parsed: VinylTrack[] = json
             .map((item: Record<string, string>) => ({
               name: (item.name || item.title || "未知曲目").trim(),
@@ -529,22 +558,66 @@ export class VinylPlayerEngine {
               lrc: item.lrc || "",
             }))
             .filter((t) => Boolean(t.url));
-
-          if (parsed.length === 0) continue;
-
-          this.tracks = parsed;
-          this.currentIdx = 0;
-          this.consecutiveErrors = 0;
-          if (this.trackCountEl) {
-            this.trackCountEl.textContent = `共 ${parsed.length} 首`;
-          }
-          await this.renderGate;
-          this.renderTrackList();
-          this.selectTrack(0, false);
-          return;
-        } catch {
-          // try next mirror
+          if (parsed.length === 0) throw new Error("no playable tracks");
+          return parsed;
+        } finally {
+          window.clearTimeout(timer);
         }
+      };
+
+      const mirrors = this.config.apiMirrors;
+      const controllers = mirrors.map(() => new AbortController());
+      const hedgeTimers: number[] = [];
+      let parsed: VinylTrack[] | null = null;
+      if (mirrors.length > 0) {
+        parsed = await new Promise<VinylTrack[] | null>((resolve) => {
+          let settled = false;
+          let remaining = mirrors.length;
+          const finishSuccess = (tracks: VinylTrack[], winIdx: number) => {
+            if (settled) return;
+            settled = true;
+            for (const tid of hedgeTimers) window.clearTimeout(tid);
+            controllers.forEach((c, i) => {
+              if (i !== winIdx) c.abort();
+            });
+            resolve(tracks);
+          };
+          const finishFailure = () => {
+            if (settled) return;
+            remaining--;
+            if (remaining <= 0) {
+              settled = true;
+              resolve(null);
+            }
+          };
+          mirrors.forEach((tpl, idx) => {
+            const kick = () => {
+              if (settled) return;
+              fetchMirror(tpl, controllers[idx]).then(
+                (tracks) => finishSuccess(tracks, idx),
+                () => finishFailure()
+              );
+            };
+            if (idx === 0) {
+              kick();
+            } else {
+              hedgeTimers.push(window.setTimeout(kick, 900 * idx));
+            }
+          });
+        });
+      }
+
+      if (parsed && parsed.length > 0) {
+        this.tracks = parsed;
+        this.currentIdx = 0;
+        this.consecutiveErrors = 0;
+        if (this.trackCountEl) {
+          this.trackCountEl.textContent = `共 ${parsed.length} 首`;
+        }
+        await this.renderGate;
+        this.renderTrackList();
+        this.selectTrack(0, false);
+        return;
       }
 
       if (this.trackListEl) {
@@ -575,10 +648,22 @@ export class VinylPlayerEngine {
       if (!realSrc) continue;
       delete img.dataset.pic;
       this.thumbActiveCount++;
+      let finished = false;
+      let timeoutId = 0;
       const done = () => {
+        if (finished) return;
+        finished = true;
+        window.clearTimeout(timeoutId);
+        img.onload = null;
+        img.onerror = null;
         this.thumbActiveCount = Math.max(0, this.thumbActiveCount - 1);
-        window.setTimeout(() => this.pumpThumbQueue(), 90);
+        window.setTimeout(() => this.pumpThumbQueue(), 70);
       };
+      timeoutId = window.setTimeout(() => {
+        if (finished) return;
+        img.src = VinylPlayerEngine.FALLBACK_COVER;
+        done();
+      }, 4000);
       img.onload = done;
       img.onerror = () => {
         img.src = VinylPlayerEngine.FALLBACK_COVER;
@@ -589,10 +674,11 @@ export class VinylPlayerEngine {
   }
 
   private trackRowHtml(t: VinylTrack, idx: number): string {
+    const thumbSrc = optimizePicUrl(t.pic, 120);
     return `
         <button type="button" class="track-row ${idx === this.currentIdx ? "is-active" : ""}" data-track-idx="${idx}">
           <span class="track-num lbl">${String(idx + 1).padStart(2, "0")}</span>
-          <img class="track-thumb" src="${VinylPlayerEngine.FALLBACK_COVER}" data-pic="${escapeHtml(t.pic)}" alt="" width="38" height="38" decoding="async" />
+          <img class="track-thumb" src="${VinylPlayerEngine.FALLBACK_COVER}" data-pic="${escapeHtml(thumbSrc)}" alt="" width="38" height="38" decoding="async" />
           <div class="track-meta">
             <span class="track-name">${escapeHtml(t.name)}</span>
             <span class="track-artist">${escapeHtml(t.artist)}</span>
@@ -661,6 +747,8 @@ export class VinylPlayerEngine {
 
   private renderImmersiveLyrics(): void {
     if (!this.lyricFullListEl) return;
+    this.lyricRowEls = [];
+    this.activeLyricRowEl = null;
     if (!this.lyrics.length) {
       this.lyricFullListEl.innerHTML = `<div class="lyrics-empty">暂无歌词</div>`;
       return;
@@ -674,6 +762,8 @@ export class VinylPlayerEngine {
       `
       )
       .join("");
+    this.lyricRowEls = Array.from(this.lyricFullListEl.querySelectorAll<HTMLElement>(".lrc-line"));
+    this.activeLyricRowEl = this.lyricRowEls[this.activeLyricIdx] ?? null;
   }
 
   private syncActiveLyricUi(scroll = false): void {
@@ -682,12 +772,17 @@ export class VinylPlayerEngine {
     if (this.lyricCurEl) this.lyricCurEl.textContent = this.lyrics[found].text;
     if (this.lyricNextEl) this.lyricNextEl.textContent = this.lyrics[found + 1]?.text || "";
     if (this.lyricFullListEl) {
-      const rows = this.lyricFullListEl.querySelectorAll<HTMLElement>(".lrc-line");
-      rows.forEach((el, idx) => el.classList.toggle("is-current", idx === found));
-      const activeEl = rows[found];
-      if (scroll && activeEl && this.lyricFullListEl.offsetParent) {
-        const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-        activeEl.scrollIntoView({ behavior, block: "center" });
+      const nextEl = this.lyricRowEls[found] ?? null;
+      if (this.activeLyricRowEl && this.activeLyricRowEl !== nextEl) {
+        this.activeLyricRowEl.classList.remove("is-current");
+      }
+      if (nextEl) {
+        nextEl.classList.add("is-current");
+        this.activeLyricRowEl = nextEl;
+        if (scroll && this.lyricFullListEl.offsetParent) {
+          const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+          nextEl.scrollIntoView({ behavior, block: "center" });
+        }
       }
     }
   }
@@ -710,7 +805,8 @@ export class VinylPlayerEngine {
     if (this.trackTitleEl) this.trackTitleEl.textContent = track.name;
     if (this.trackArtistEl) this.trackArtistEl.textContent = track.artist;
     if (track.pic) {
-      this.coverImgs.forEach((img) => (img.src = track.pic));
+      const coverUrl = optimizePicUrl(track.pic, 480);
+      this.coverImgs.forEach((img) => (img.src = coverUrl));
     }
     if (this.miniTitle) this.miniTitle.textContent = track.name;
     if (this.miniSub) this.miniSub.textContent = track.artist;
@@ -730,7 +826,8 @@ export class VinylPlayerEngine {
     const modalOpen = this.modal.classList.contains("is-open");
     if (autoPlay || modalOpen) {
       this.pendingTrackHydrate = false;
-      if (this.auraImg && track.pic) this.auraImg.src = track.pic;
+      const auraUrl = optimizePicUrl(track.pic, 480);
+      if (this.auraImg && auraUrl) this.auraImg.src = auraUrl;
       this.audio.src = track.url;
       this.audio.playbackRate = this.rpm45 ? 1.12 : 1.0;
       this.audio.load();
@@ -879,6 +976,9 @@ export class VinylPlayerEngine {
       this.miniPlayBtn.setAttribute("aria-label", this.isPlaying ? "暂停播放" : "继续播放");
     }
     this.highlightActiveRow();
+    if (this.modal.classList.contains("is-open") && !document.hidden) {
+      this.startMeterLoop();
+    }
   }
 
   private applyPlayMorph(t: number): void {
@@ -1176,6 +1276,14 @@ export class VinylPlayerEngine {
       },
       { passive: true }
     );
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        this.stopMeterLoop();
+      } else if (this.modal.classList.contains("is-open")) {
+        this.startMeterLoop();
+      }
+    });
+
     window.addEventListener(
       "resize",
       () => {
