@@ -379,8 +379,12 @@ html.dark .dossier-back {
 }
 
 .about-hero-heading em {
-  font-style: italic;
+  font-style: normal;
   color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  text-underline-offset: 0.16em;
+  text-decoration-thickness: 2px;
 }
 
 .about-lead {
@@ -1281,6 +1285,11 @@ html.dark .social-chip {
 /* When closed on Cover (spread 0), center the right half (front cover) */
 .book-shell.is-closed {
   transform: translateX(-25%);
+  will-change: transform;
+}
+
+.book-shell.is-cover-opening {
+  will-change: transform;
 }
 
 /* Soft desk cast shadow beneath the book (pure radial gradient, zero filter:blur cost) */
@@ -1293,6 +1302,11 @@ html.dark .social-chip {
   z-index: 0;
   transform-origin: right center;
   transition: opacity 0.5s var(--ease), transform 0.72s var(--ease-expo);
+}
+
+.book-shell.is-closed .book-shadow,
+.book-shell.is-cover-opening .book-shadow {
+  will-change: transform;
 }
 
 .book-shell.is-closed .book-shadow {
@@ -1309,6 +1323,11 @@ html.dark .social-chip {
   z-index: 1;
   transform-origin: right center;
   transition: transform 0.65s var(--ease-expo), opacity 0.4s var(--ease);
+}
+
+.book-shell.is-closed .book-board,
+.book-shell.is-cover-opening .book-board {
+  will-change: transform;
 }
 
 .book-shell.is-closed .book-board {
@@ -1416,7 +1435,11 @@ html.dark .book-edge-right {
   position: relative;
   height: 100%;
   overflow: hidden;
-  background: var(--sheet);
+  background-color: var(--sheet);
+  background-image: url("/images/paper-grain.png");
+  background-size: 128px 128px;
+  background-repeat: repeat;
+  contain: layout paint style;
 }
 
 .book-slot-left {
@@ -1506,13 +1529,26 @@ html.dark .book-edge-right {
   will-change: transform;
 }
 
+.flip-leaf.is-prepared {
+  z-index: 2;
+  transform: translate3d(0, 0, -1px) rotateY(0deg) !important;
+}
+
+.flip-leaf.is-prepared .flip-face-front {
+  opacity: 0;
+}
+
 .flip-face {
   position: absolute;
   inset: 0;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   overflow: hidden;
-  background: var(--sheet);
+  background-color: var(--sheet);
+  background-image: url("/images/paper-grain.png");
+  background-size: 128px 128px;
+  background-repeat: repeat;
+  contain: layout paint style;
 }
 
 .flip-face-front {
@@ -1666,17 +1702,99 @@ html.dark .curl-under-shadow-band {
 }
 
 .curl-front-clip {
-  overflow: hidden;
+  overflow: visible;
   z-index: 17;
-  background: var(--sheet);
-  border-radius: 0 4px 4px 0;
-  box-shadow: inset 18px 0 30px -18px var(--book-spine-shadow);
-  will-change: clip-path;
+  background: transparent;
+  will-change: transform;
+  contain: layout style;
 }
 
 .curl-stage.is-mirror .curl-front-clip {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Pure GPU half-plane clipping masks for desktop curl (zero per-frame clip-path rasterization) */
+.curl-front-mask,
+.curl-back-mask {
+  position: absolute;
+  bottom: calc(-1 * var(--page-width));
+  width: var(--reach);
+  height: calc(var(--reach) + var(--page-width));
+  overflow: clip;
+  will-change: transform;
+}
+
+.curl-front-mask {
+  right: 0;
+  transform-origin: right var(--reach);
+}
+
+.curl-stage.is-mirror .curl-front-mask {
+  right: auto;
+  left: 0;
+  transform-origin: left var(--reach);
+}
+
+.curl-front-paper {
+  position: absolute;
+  right: 0;
+  bottom: var(--page-width);
+  width: var(--page-width);
+  height: var(--page-height);
+  transform-origin: right bottom;
+  overflow: hidden;
+  background-color: var(--sheet);
+  background-image: url("/images/paper-grain.png");
+  background-size: 128px 128px;
+  background-repeat: repeat;
+  border-radius: 0 4px 4px 0;
+  box-shadow: inset 18px 0 30px -18px var(--book-spine-shadow);
+  will-change: transform;
+  contain: layout paint style;
+}
+
+.curl-stage.is-mirror .curl-front-paper {
+  right: auto;
+  left: 0;
+  transform-origin: left bottom;
   border-radius: 4px 0 0 4px;
   box-shadow: inset -18px 0 30px -18px var(--book-spine-shadow);
+}
+
+.curl-back-mask {
+  left: calc(-1 * var(--reach));
+  transform-origin: right var(--reach);
+}
+
+.curl-stage.is-mirror .curl-back-mask {
+  left: var(--page-width);
+  transform-origin: left var(--reach);
+}
+
+.curl-back-paper {
+  position: absolute;
+  left: var(--reach);
+  bottom: var(--page-width);
+  width: var(--page-width);
+  height: var(--page-height);
+  transform-origin: left bottom;
+  overflow: hidden;
+  background-color: var(--sheet);
+  background-image: url("/images/paper-grain.png");
+  background-size: 128px 128px;
+  background-repeat: repeat;
+  border-radius: 4px 0 0 4px;
+  box-shadow: inset -18px 0 30px -18px var(--book-spine-shadow);
+  will-change: transform;
+  contain: layout paint style;
+}
+
+.curl-stage.is-mirror .curl-back-paper {
+  left: calc(-1 * var(--page-width));
+  transform-origin: right bottom;
+  border-radius: 0 4px 4px 0;
+  box-shadow: inset 18px 0 30px -18px var(--book-spine-shadow);
 }
 
 .curl-front-sheen {
@@ -1806,17 +1924,14 @@ html.dark .curl-flap-shadow-bot {
 .curl-back-sheet {
   position: absolute;
   inset: 0;
-  overflow: hidden;
-  background: var(--sheet);
-  border-radius: 4px 0 0 4px;
-  box-shadow: inset -18px 0 30px -18px var(--book-spine-shadow);
+  overflow: visible;
+  background: transparent;
   transform-origin: 0% 100%;
-  will-change: transform, clip-path;
+  will-change: transform, opacity;
+  contain: layout style;
 }
 
 .curl-stage.is-mirror .curl-back-sheet {
-  border-radius: 0 4px 4px 0;
-  box-shadow: inset 18px 0 30px -18px var(--book-spine-shadow);
   transform-origin: 100% 100%;
 }
 
@@ -1903,6 +2018,7 @@ html.dark .curl-back-sheen {
   position: relative;
   color: var(--ink);
   user-select: text;
+  background: transparent;
 }
 
 .page-running-head {
@@ -1993,7 +2109,7 @@ html.dark .curl-back-sheen {
   padding: 8px 14px;
   border-left: 2px solid var(--accent);
   background: var(--accent-soft);
-  font-style: italic;
+  color: var(--ink);
 }
 
 .page-body blockquote p {
@@ -2248,11 +2364,16 @@ html.dark .curl-back-sheen {
   display: none;
 }
 
-/* The next sheet is already typeset, but cannot receive focus or clicks. */
+/* Pre-rasterized behind the opaque cover so spread 1 paints with zero delay. */
 .book-slot-right > .page-cover + .page-sheet {
   position: absolute;
   inset: 0;
-  visibility: hidden;
+  z-index: 1;
+  pointer-events: none;
+  background-color: var(--sheet);
+  background-image: url("/images/paper-grain.png");
+  background-size: 128px 128px;
+  background-repeat: repeat;
 }
 
 /* --- Hardcover Front Cover Page --- */
@@ -2266,6 +2387,7 @@ html.dark .curl-back-sheen {
   flex-direction: column;
   justify-content: space-between;
   position: relative;
+  z-index: 2;
   border-radius: 0 10px 10px 0;
   cursor: pointer;
 }
@@ -2336,10 +2458,9 @@ html.dark .curl-back-sheen {
 
 .cover-sub {
   margin: 14px 0 0;
-  font-family: var(--font-serif);
-  font-style: italic;
+  font-family: var(--font-round);
   font-size: 16px;
-  opacity: 0.72;
+  opacity: 0.78;
   text-wrap: balance;
 }
 
@@ -2438,7 +2559,11 @@ html.dark .curl-back-sheen {
   flex-shrink: 0;
 }
 
-.ink-pending .front-art-wrap {
+.ink-pending:not(.ink-revealing) .front-art-wrap {
+  opacity: 0;
+}
+
+.ink-revealing .front-art-wrap {
   mask: url("/images/ink-print.webp") no-repeat 0 0 / 100% 3200%;
 }
 
@@ -2620,7 +2745,6 @@ html.dark .curl-back-sheen {
 .chapter-subtitle {
   margin: 6px 0 0;
   font-family: var(--font-serif);
-  font-style: italic;
   font-size: 13.5px;
   color: var(--muted);
 }
@@ -2968,7 +3092,6 @@ html.dark .pin-waline-slot .wl-panel {
 .pin-waline-slot .wl-editor::placeholder {
   color: var(--muted);
   opacity: 0.9;
-  font-style: italic;
 }
 
 .book-waline-wrap .wl-footer,
@@ -3116,7 +3239,6 @@ html.dark .pin-waline-slot .wl-panel {
   padding: 18px 8px 6px;
   font-family: var(--font-serif);
   font-size: 12.5px;
-  font-style: italic;
   color: var(--muted);
   opacity: 0.9;
 }
@@ -3191,6 +3313,7 @@ html.dark .pin-waline-slot .wl-btn.primary {
 
 .book-progress-wrap {
   flex: 1;
+  min-width: 0;
   max-width: 420px;
   display: flex;
   align-items: center;
@@ -3430,28 +3553,24 @@ html.dark .pin-waline-slot .wl-btn.primary {
   .book-topbar {
     position: relative;
     height: 48px;
-    padding: 0 14px;
-    display: flex;
+    padding: 0 12px;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
     align-items: center;
-    justify-content: center;
     gap: 6px;
   }
 
-  /* Side groups anchor to the edges so the chapter tabs sit at true center. */
   .book-top-left,
   .book-top-right {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-  }
-
-  .book-top-left {
-    left: 14px;
+    position: static;
+    transform: none;
+    display: flex;
+    align-items: center;
   }
 
   .book-top-right {
-    right: 14px;
     gap: 6px;
+    justify-self: end;
   }
 
   .book-topbar .box {
@@ -3589,6 +3708,11 @@ html.dark .pin-waline-slot .wl-btn.primary {
   .curl-front-clip,
   .curl-back-sheet {
     will-change: transform;
+    overflow: hidden;
+    background-color: var(--sheet);
+    background-image: url("/images/paper-grain.png");
+    background-size: 128px 128px;
+    background-repeat: repeat;
     border-radius: 4px;
   }
 
@@ -3614,7 +3738,7 @@ html.dark .pin-waline-slot .wl-btn.primary {
   }
 
   .page-folio {
-    padding: 8px 20px 0 0;
+    padding: 8px 0 0;
   }
 
   .page-cover {

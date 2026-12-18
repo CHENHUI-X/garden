@@ -112,6 +112,12 @@ export class BookEngine {
   private dragCurl: {
     root: HTMLElement;
     fold: { mask: HTMLElement; paper: HTMLElement } | null;
+    desktopFold: {
+      frontMask: HTMLElement;
+      frontPaper: HTMLElement;
+      backMask: HTMLElement;
+      backPaper: HTMLElement;
+    } | null;
     frontClip: HTMLElement;
     frontSheen: HTMLElement;
     underShadow: HTMLElement;
@@ -119,6 +125,7 @@ export class BookEngine {
     flapShadowSide: HTMLElement;
     flapShadowBot: HTMLElement;
     backSheet: HTMLElement;
+    backContentHost: HTMLElement;
     backSheen: HTMLElement;
     mirror: boolean;
     reversePlay: boolean;
@@ -127,6 +134,11 @@ export class BookEngine {
   } | null = null;
   private justDraggedUntil = 0;
   private wheelLock = 0;
+  private rebuildId = 0;
+  private rebuilding = false;
+  private pendingSlug: string | null = null;
+  private deferredRebuildTimer = 0;
+  private preloadTimer = 0;
 
   constructor(modal: HTMLElement, sound: StudioSound) {
     this.modal = modal;
@@ -157,6 +169,10 @@ export class BookEngine {
       ink.src = "/images/ink-print.webp";
       void ink.decode().catch(() => this.shell.classList.remove("ink-pending"));
     }
+    const grain = new Image();
+    grain.decoding = "async";
+    grain.src = "/images/paper-grain.png";
+    void grain.decode().catch(() => {});
     this.loadSourceData();
     this.bindControls();
     document.fonts.addEventListener("loadingdone", () => {
@@ -294,16 +310,58 @@ export class BookEngine {
     if (this.ribbon) this.ribbon.style.transform = "";
   }
 
+  private scheduleDeferredRebuild(): void {
+    window.clearTimeout(this.deferredRebuildTimer);
+    this.deferredRebuildTimer = window.setTimeout(() => {
+      if (this.modal.classList.contains("is-open") && !this.isTurning && !this.dragActive) {
+        void this.rebuild(true);
+      }
+    }, 220);
+  }
+
+  private scheduleImagePreload(delayMs = 450): void {
+    window.clearTimeout(this.preloadTimer);
+    this.preloadTimer = window.setTimeout(() => {
+      if (this.modal.classList.contains("is-open") && !this.isTurning && !this.dragActive) {
+        this.preloadUnknownImages();
+      }
+    }, delayMs);
+  }
+
   /** Build / rebuild pages whenever book opens or viewport/font size changes */
   public async rebuild(preserveRatio = false): Promise<void> {
-    // Only the first build runs before the engine is published to the UI.
-    // Keep subsequent resizes and chapter jumps synchronous and atomic.
-    const initial = !this.paginationKey;
+    if ((this.isTurning || this.dragActive) && this.paginationKey) {
+      this.scheduleDeferredRebuild();
+      return;
+    }
+    const id = ++this.rebuildId;
+    this.rebuilding = true;
     let start = performance.now();
-    for (const _ of this.layoutPages(preserveRatio)) {
-      if (initial && performance.now() - start >= 6) {
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
-        start = performance.now();
+    try {
+      for (const _ of this.layoutPages(preserveRatio)) {
+        if (id !== this.rebuildId) return;
+        if (this.isTurning || this.dragActive) {
+          this.scheduleDeferredRebuild();
+          return;
+        }
+        if (performance.now() - start >= 6) {
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+          if (id !== this.rebuildId) return;
+          if (this.isTurning || this.dragActive) {
+            this.scheduleDeferredRebuild();
+            return;
+          }
+          start = performance.now();
+        }
+      }
+      if (id === this.rebuildId && this.pendingSlug) {
+        const slug = this.pendingSlug;
+        this.pendingSlug = null;
+        this.openChapterBySlug(slug);
+      }
+    } finally {
+      if (id === this.rebuildId) {
+        this.rebuilding = false;
       }
     }
   }
@@ -341,16 +399,15 @@ export class BookEngine {
     const key = [window.innerWidth, window.innerHeight, pageW, pageH, this.fontSize, this.imageMetaCache.size, loadedFonts].join("/");
     if (key === this.paginationKey) {
       if (!closed) {
-        // First open after a closed-state build: probe lazy images now so the
-        // network is never touched before the reader actually opens the book.
-        this.preloadUnknownImages();
+        // Defer image probing briefly so it never competes with modal open or first cover flip.
+        this.scheduleImagePreload(450);
         this.renderCurrentSpread();
       }
       return;
     }
     this.shell.style.setProperty("--book-img-max-h", `${imgMaxH}px`);
     this.measureBox.style.setProperty("--book-img-max-h", `${imgMaxH}px`);
-    if (!closed) this.preloadUnknownImages();
+    if (!closed) this.scheduleImagePreload(450);
 
     this.pages = [];
     this.chapterStartPage = [];
@@ -687,39 +744,100 @@ export class BookEngine {
         continue;
       }
 
-      // Single text-only paragraph is taller than a whole page -> split cleanly by character binary search
+      // Single paragraph is taller than a whole page -> split cleanly preserving inline tags (Range binary search + CJK punctuation)
       if (node instanceof HTMLElement && node.tagName === "P" && !node.querySelector("img, figure")) {
-        const fullText = node.textContent || "";
-        let lo = 20;
-        let hi = fullText.length;
-        let fit = Math.min(40, fullText.length);
-        const testP = document.createElement("p");
-        if (node.classList.contains("no-indent")) testP.classList.add("no-indent");
-        sandbox.appendChild(testP);
-
-        while (lo <= hi) {
-          const mid = (lo + hi) >> 1;
-          testP.textContent = fullText.slice(0, mid);
-          if (sandbox.scrollHeight <= safeH) {
-            fit = mid;
-            lo = mid + 1;
-          } else {
-            hi = mid - 1;
-          }
+        const textNodes: Text[] = [];
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        let tn = walker.nextNode() as Text | null;
+        while (tn) {
+          if ((tn.nodeValue || "").length > 0) textNodes.push(tn);
+          tn = walker.nextNode() as Text | null;
         }
-        // Prefer breaking on Chinese/English punctuation if close
-        const slice = fullText.slice(0, fit);
-        const punct = Math.max(slice.lastIndexOf("。"), slice.lastIndexOf("，"), slice.lastIndexOf("！"), slice.lastIndexOf("？"));
-        const cut = punct > fit * 0.55 ? punct + 1 : fit;
-        testP.textContent = fullText.slice(0, cut);
-        flushPage();
+        let totalLen = 0;
+        const offsets = textNodes.map((n) => {
+          const start = totalLen;
+          totalLen += (n.nodeValue || "").length;
+          return { node: n, start, end: totalLen };
+        });
+        const resolvePos = (idx: number): { node: Text; offset: number } | null => {
+          if (!offsets.length) return null;
+          const clamped = Math.max(0, Math.min(totalLen, idx));
+          for (const seg of offsets) {
+            if (clamped <= seg.end) return { node: seg.node, offset: clamped - seg.start };
+          }
+          const last = offsets[offsets.length - 1];
+          return { node: last.node, offset: last.end - last.start };
+        };
 
-        const rest = fullText.slice(cut).trim();
-        if (rest.length > 0) {
-          const nextP = document.createElement("p");
-          nextP.classList.add("no-indent");
-          nextP.textContent = rest;
-          queue[i] = nextP;
+        if (totalLen > 1 && offsets.length > 0) {
+          const fullText = node.textContent || "";
+          const testP = document.createElement("p");
+          if (node.classList.contains("no-indent")) testP.classList.add("no-indent");
+          sandbox.appendChild(testP);
+
+          let lo = 1;
+          let hi = totalLen;
+          let fit = 1;
+          const probeRange = document.createRange();
+          while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            const pos = resolvePos(mid);
+            if (!pos) break;
+            probeRange.setStart(node, 0);
+            probeRange.setEnd(pos.node, pos.offset);
+            testP.replaceChildren(probeRange.cloneContents());
+            if (sandbox.scrollHeight <= safeH) {
+              fit = mid;
+              lo = mid + 1;
+            } else {
+              hi = mid - 1;
+            }
+          }
+
+          // Prefer breaking after CJK/Latin punctuation if close, and avoid stranding closing punctuation on next page
+          const slice = fullText.slice(0, fit);
+          const punct = Math.max(
+            slice.lastIndexOf("。"),
+            slice.lastIndexOf("！"),
+            slice.lastIndexOf("？"),
+            slice.lastIndexOf("；"),
+            slice.lastIndexOf("，"),
+            slice.lastIndexOf("、"),
+            slice.lastIndexOf(". ")
+          );
+          let cut = punct > fit * 0.55 ? punct + 1 : fit;
+          while (cut > 1 && /[，。、；：！？）」』】》〉〕”’.,;:!?)]/.test(fullText[cut] || "")) {
+            cut--;
+          }
+          cut = Math.max(1, cut);
+          const cutPos = resolvePos(cut);
+          if (cutPos) {
+            const cutRange = document.createRange();
+            cutRange.setStart(node, 0);
+            cutRange.setEnd(cutPos.node, cutPos.offset);
+            testP.replaceChildren(cutRange.extractContents());
+          }
+          if ((testP.textContent || "").trim().length > 0) {
+            flushPage();
+          } else {
+            sandbox.innerHTML = "";
+          }
+
+          // Remove empty inline wrappers & leading whitespace before continuing with the remainder
+          node.querySelectorAll("a, strong, em, span, code, s, del").forEach((el) => {
+            if (!(el.textContent || "").length && !el.querySelector("img, br")) el.remove();
+          });
+          const remWalker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+          const firstRem = remWalker.nextNode() as Text | null;
+          if (firstRem && firstRem.nodeValue) {
+            firstRem.nodeValue = firstRem.nodeValue.replace(/^\s+/, "");
+          }
+          if ((node.textContent || "").trim().length > 0) {
+            node.classList.add("no-indent");
+            queue[i] = node;
+          } else {
+            i++;
+          }
         } else {
           i++;
         }
@@ -1011,8 +1129,13 @@ export class BookEngine {
     const next = this.getSpreadPages(1);
     const leaf = this.isMobile ? null : this.createFlipLeaf("", next.left!.html, 0, true);
     const curl = this.isMobile ? this.createCurlRig("", PAPER_BACK, false, false, true) : null;
-    if (curl) this.updateCurlRig(curl, 0);
-    (curl?.root ?? leaf!).style.visibility = "hidden";
+    if (leaf) {
+      leaf.classList.add("is-prepared");
+    }
+    if (curl) {
+      this.updateCurlRig(curl, 0);
+      curl.root.style.visibility = "hidden";
+    }
     this.preparedCover = { leaf, curl };
     this.prepareRaf = requestAnimationFrame(() => this.prepareUnderlay());
   }
@@ -1038,7 +1161,8 @@ export class BookEngine {
     const { leaf, curl } = prepared;
     const front = curl?.frontClip ?? leaf!.querySelector(".flip-face-front")!;
     front.prepend(this.rightSlot.firstElementChild!);
-    (curl?.root ?? leaf!).style.visibility = "";
+    if (leaf) leaf.classList.remove("is-prepared");
+    if (curl) curl.root.style.visibility = "";
     return prepared;
   }
 
@@ -1067,7 +1191,7 @@ export class BookEngine {
         if (landedCurl.reversePlay) this.rightSlot.replaceChildren(landedCurl.frontClip.firstElementChild!);
       } else {
         const slot = landedCurl.mirror ? this.rightSlot : this.leftSlot;
-        slot.replaceChildren(landedCurl.backSheet.firstElementChild!);
+        slot.replaceChildren(landedCurl.backContentHost.firstElementChild!);
         this.leftSlot.insertAdjacentHTML("beforeend", leftPeel);
       }
       this.rightSlot.insertAdjacentHTML("beforeend", (this.isMobile && canPrev ? leftPeel : "") + rightPeel);
@@ -1134,17 +1258,18 @@ export class BookEngine {
     if (this.shell.classList.contains("ink-pending") &&
         (left?.kind === "frontispiece" || right?.kind === "frontispiece")) {
       if (this.reducedMotion) {
-        this.shell.classList.remove("ink-pending");
+        this.shell.classList.remove("ink-pending", "ink-revealing");
       } else {
         // 32 alpha masks baked from the four original ink blots and their
-        // displacement filter. Only the illustration repaints during reveal.
+        // displacement filter. Only apply the mask once the cover has landed.
+        this.shell.classList.add("ink-revealing");
         const art = this.shell.querySelector<HTMLElement>(".front-art-wrap")!;
         const reveal = art.animate(
           [{ maskPosition: "0% 0%" }, { maskPosition: "0% 100%" }],
           { duration: 682, easing: "steps(31)", fill: "forwards" }
         );
         const finish = () => {
-          this.shell.classList.remove("ink-pending");
+          this.shell.classList.remove("ink-pending", "ink-revealing");
           reveal.oncancel = null;
           reveal.cancel();
         };
@@ -1247,11 +1372,9 @@ export class BookEngine {
     }
   }
 
-  /** Preload external Markdown images to detect true pixel size & aspect ratio, then re-paginate cleanly */
+  /** Preload external Markdown images with bounded concurrency & timeout to detect true pixel size & aspect ratio */
   private preloadUnknownImages(): void {
-    let pending = 0;
-    let updatedAny = false;
-
+    const queue: string[] = [];
     for (const post of this.posts) {
       post.content.querySelectorAll<HTMLImageElement>("img").forEach((img) => {
         const src = img.getAttribute("src") || "";
@@ -1264,15 +1387,33 @@ export class BookEngine {
           return;
         }
         if (this.preloadedImageSrcs.has(src)) return;
-
         this.preloadedImageSrcs.add(src);
-        pending++;
+        queue.push(src);
+      });
+    }
+    if (queue.length === 0) return;
+
+    let remaining = queue.length;
+    let active = 0;
+    let updatedAny = false;
+    const MAX_CONCURRENT = 4;
+
+    const pump = () => {
+      while (active < MAX_CONCURRENT && queue.length > 0) {
+        const src = queue.shift()!;
+        active++;
         const probe = new Image();
         if (/^https?:\/\//i.test(src)) {
           probe.referrerPolicy = "no-referrer";
         }
-        probe.onload = () => {
-          if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
+        let settled = false;
+        const finish = (ok: boolean) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timeoutId);
+          probe.onload = null;
+          probe.onerror = null;
+          if (ok && probe.naturalWidth > 0 && probe.naturalHeight > 0) {
             this.imageMetaCache.set(src, {
               w: probe.naturalWidth,
               h: probe.naturalHeight,
@@ -1280,12 +1421,12 @@ export class BookEngine {
             });
             updatedAny = true;
           }
-          pending--;
-          if (pending === 0 && updatedAny) {
+          active = Math.max(0, active - 1);
+          remaining--;
+          if (remaining === 0 && updatedAny) {
             if (!this.modal.classList.contains("is-open")) return;
             const run = () => {
               if (!this.modal.classList.contains("is-open")) return;
-              // Never cancel an in-flight flip; re-paginate once the spread lands.
               if (this.isTurning || this.dragDir !== 0 || this.dragActive) {
                 this.imageRebuildTimer = window.setTimeout(run, 120);
                 return;
@@ -1294,14 +1435,17 @@ export class BookEngine {
             };
             window.clearTimeout(this.imageRebuildTimer);
             this.imageRebuildTimer = window.setTimeout(run, 60);
+          } else {
+            pump();
           }
         };
-        probe.onerror = () => {
-          pending--;
-        };
+        const timeoutId = window.setTimeout(() => finish(false), 4000);
+        probe.onload = () => finish(true);
+        probe.onerror = () => finish(false);
         probe.src = src;
-      });
-    }
+      }
+    };
+    pump();
   }
 
   private openPhotoLightbox(src: string, caption: string): void {
@@ -1435,6 +1579,11 @@ export class BookEngine {
 
   /** Jump directly to a post chapter by its Astro slug (used by Search & /posts/* deep links) */
   public openChapterBySlug(slug: string): void {
+    if (this.rebuilding) {
+      this.pendingSlug = slug;
+      return;
+    }
+    this.pendingSlug = null;
     this.cancelActiveTurn();
     const idx = this.posts.findIndex((p) => p.slug === slug);
     const pageIdx = idx >= 0 ? (this.chapterStartPage[idx] ?? 3) : 2;
@@ -1594,27 +1743,71 @@ export class BookEngine {
     const reuseFront = outgoing?.matches(".page-sheet:not(.page-comments)");
     const root = document.createElement("div");
     root.className = mirror ? "curl-stage is-mirror" : "curl-stage";
-    root.innerHTML = `
-      <div class="curl-half curl-under-shadow">
-        <div class="curl-under-shadow-band" style="height:${diagLen}px"></div>
-      </div>
-      <div class="curl-half curl-front-clip">
-        ${reuseFront ? "" : frontHtml}
-        <div class="curl-front-sheen" style="height:${diagLen}px"></div>
-      </div>
-      <div class="curl-half curl-back-wrap">
-        <div class="curl-flap-shadow" aria-hidden="true">
-          <div class="curl-flap-shadow-side"></div>
-          <div class="curl-flap-shadow-bot"></div>
+    root.style.setProperty("--reach", `${diagLen}px`);
+    root.style.setProperty("--page-width", `${pageW}px`);
+    root.style.setProperty("--page-height", `${pageH}px`);
+
+    if (this.isMobile) {
+      root.innerHTML = `
+        <div class="curl-half curl-under-shadow">
+          <div class="curl-under-shadow-band" style="height:${diagLen}px"></div>
         </div>
-        <div class="curl-back-sheet">
-          ${backHtml}
-          <div class="curl-back-sheen" style="height:${diagLen}px"></div>
+        <div class="curl-half curl-front-clip">
+          ${reuseFront ? "" : frontHtml}
+          <div class="curl-front-sheen" style="height:${diagLen}px"></div>
         </div>
-      </div>
-    `;
+        <div class="curl-half curl-back-wrap">
+          <div class="curl-flap-shadow" aria-hidden="true">
+            <div class="curl-flap-shadow-side"></div>
+            <div class="curl-flap-shadow-bot"></div>
+          </div>
+          <div class="curl-back-sheet">
+            ${backHtml}
+            <div class="curl-back-sheen" style="height:${diagLen}px"></div>
+          </div>
+        </div>
+      `;
+    } else {
+      root.innerHTML = `
+        <div class="curl-half curl-under-shadow">
+          <div class="curl-under-shadow-band" style="height:${diagLen}px"></div>
+        </div>
+        <div class="curl-half curl-front-clip">
+          <div class="curl-front-mask">
+            <div class="curl-front-paper">
+              ${reuseFront ? "" : frontHtml}
+              <div class="curl-front-sheen" style="height:${diagLen}px"></div>
+            </div>
+          </div>
+        </div>
+        <div class="curl-half curl-back-wrap">
+          <div class="curl-flap-shadow" aria-hidden="true">
+            <div class="curl-flap-shadow-side"></div>
+            <div class="curl-flap-shadow-bot"></div>
+          </div>
+          <div class="curl-back-sheet">
+            <div class="curl-back-mask">
+              <div class="curl-back-paper">
+                ${backHtml}
+                <div class="curl-back-sheen" style="height:${diagLen}px"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     const frontClip = root.querySelector<HTMLElement>(".curl-front-clip")!;
-    if (outgoing && reuseFront) frontClip.prepend(outgoing);
+    const backSheet = root.querySelector<HTMLElement>(".curl-back-sheet")!;
+    const frontMask = root.querySelector<HTMLElement>(".curl-front-mask");
+    const frontPaper = root.querySelector<HTMLElement>(".curl-front-paper");
+    const backMask = root.querySelector<HTMLElement>(".curl-back-mask");
+    const backPaper = root.querySelector<HTMLElement>(".curl-back-paper");
+    const desktopFold =
+      frontMask && frontPaper && backMask && backPaper
+        ? { frontMask, frontPaper, backMask, backPaper }
+        : null;
+    if (outgoing && reuseFront) (frontPaper ?? frontClip).prepend(outgoing);
     let fold = null;
     if (this.isMobile) {
       // Both faces lie on the same side of the fold in screen space. Rotate
@@ -1642,13 +1835,15 @@ export class BookEngine {
     return {
       root,
       fold,
+      desktopFold,
       frontClip,
       frontSheen: root.querySelector<HTMLElement>(".curl-front-sheen")!,
       underShadow: root.querySelector<HTMLElement>(".curl-under-shadow-band")!,
       flapShadow: root.querySelector<HTMLElement>(".curl-flap-shadow")!,
       flapShadowSide: root.querySelector<HTMLElement>(".curl-flap-shadow-side")!,
       flapShadowBot: root.querySelector<HTMLElement>(".curl-flap-shadow-bot")!,
-      backSheet: root.querySelector<HTMLElement>(".curl-back-sheet")!,
+      backSheet,
+      backContentHost: backPaper ?? backSheet,
       backSheen: root.querySelector<HTMLElement>(".curl-back-sheen")!,
       mirror,
       reversePlay,
@@ -1660,7 +1855,7 @@ export class BookEngine {
   /**
    * Compute exact analytical perpendicular-bisector paper fold geometry:
    * - Grabs bottom outer corner and curls diagonally across the spread without ever tearing the spine.
-   * - 100% GPU compositor transforms (zero per-frame left/width layout thrashing or offscreen Gaussian blur).
+   * - 100% GPU compositor dual-mask transforms (zero per-frame clip-path polygon rasterization).
    */
   private updateCurlRig(
     rig: NonNullable<BookEngine["dragCurl"]>,
@@ -1676,6 +1871,11 @@ export class BookEngine {
         // At the end the folded face has travelled past the single-page viewport.
         rig.fold.mask.style.transform = s < 0.5 ? "none" : "translateX(-100%)";
         rig.fold.paper.style.transform = "none";
+      } else if (rig.desktopFold) {
+        rig.desktopFold.frontMask.style.transform = "none";
+        rig.desktopFold.frontPaper.style.transform = "none";
+        rig.desktopFold.backMask.style.transform = "none";
+        rig.desktopFold.backPaper.style.transform = "none";
       } else {
         rig.frontClip.style.clipPath = "none";
       }
@@ -1687,12 +1887,23 @@ export class BookEngine {
     }
 
     if (s >= 0.999) {
-      rig.frontClip.style.clipPath = "polygon(0px 0px, 0px 0px, 0px 0px)";
+      if (rig.desktopFold) {
+        rig.desktopFold.frontMask.style.transform = rig.mirror ? "translate3d(100%, 0, 0)" : "translate3d(-100%, 0, 0)";
+        rig.desktopFold.frontPaper.style.transform = "none";
+        rig.desktopFold.backMask.style.transform = rig.mirror
+          ? `translate3d(${(-W).toFixed(2)}px, 0, 0)`
+          : `translate3d(${W.toFixed(2)}px, 0, 0)`;
+        rig.desktopFold.backPaper.style.transform = rig.mirror
+          ? `translate3d(${W.toFixed(2)}px, 0, 0)`
+          : `translate3d(${(-W).toFixed(2)}px, 0, 0)`;
+      } else {
+        rig.frontClip.style.clipPath = "polygon(0px 0px, 0px 0px, 0px 0px)";
+        rig.backSheet.style.clipPath = "none";
+      }
       rig.frontSheen.style.opacity = "0";
       rig.underShadow.style.opacity = "0";
       rig.flapShadow.style.opacity = "0";
       rig.backSheet.style.opacity = "1";
-      rig.backSheet.style.clipPath = "none";
       rig.backSheet.style.transform = rig.mirror
         ? `translate3d(${W.toFixed(2)}px, 0px, 0) rotate(0rad)`
         : `translate3d(${(-W).toFixed(2)}px, 0px, 0) rotate(0rad)`;
@@ -1729,9 +1940,14 @@ export class BookEngine {
     if (rig.fold) {
       rig.fold.mask.style.transform = `translate3d(${-offset}px,0,0) rotate(${theta}rad)`;
       rig.fold.paper.style.transform = `rotate(${-theta}rad) translate3d(${offset}px,0,0)`;
+    } else if (rig.desktopFold) {
+      const shift = sign * offset;
+      rig.desktopFold.frontMask.style.transform = `translate3d(${(-shift).toFixed(2)}px,0,0) rotate(${angle.toFixed(5)}rad)`;
+      rig.desktopFold.frontPaper.style.transform = `rotate(${(-angle).toFixed(5)}rad) translate3d(${shift.toFixed(2)}px,0,0)`;
+      rig.desktopFold.backMask.style.transform = `translate3d(${shift.toFixed(2)}px,0,0) rotate(${(-angle).toFixed(5)}rad)`;
+      rig.desktopFold.backPaper.style.transform = `rotate(${angle.toFixed(5)}rad) translate3d(${(-shift).toFixed(2)}px,0,0)`;
     } else {
-      // The same crease bounds both faces. Reflect its two endpoints for
-      // the reverse, keeping the ink in page coordinates for crisp type.
+      // Fallback clip-path path
       const inner = rig.mirror ? W : 0;
       const outer = W - inner;
       const bottom = inner + sign * xBot;
@@ -1838,20 +2054,13 @@ export class BookEngine {
 
       const baseDuration = this.isMobile ? 740 : 760;
       const duration = Math.max(260, Math.round(baseDuration * (1 - initialProgress)));
-      const startTs = performance.now();
-      let lastRigTs = 0;
+      let startTs = 0;
 
       const frame = (now: number) => {
         this.activeFlipRaf = 0;
         if (!this.isTurning) return;
+        if (!startTs) startTs = now;
         const raw = Math.max(0, Math.min(1, (now - startTs) / duration));
-        // Low-power tier: the polygon clip-path repaint is the expensive part of
-        // the curl; ~30fps keeps the peel readable while halving raster work.
-        if (lowPower && raw < 1 && now - lastRigTs < 28) {
-          this.activeFlipRaf = requestAnimationFrame(frame);
-          return;
-        }
-        lastRigTs = now;
         const eased = this.softPaperEase(raw);
         const p = initialProgress + (1 - initialProgress) * eased;
         const curlS = rig!.reversePlay ? 1 - p : p;
@@ -1881,13 +2090,9 @@ export class BookEngine {
 
     // Stiff Hardcover Front-Board 3D Hinge Animation
     let leaf = existingLeaf;
-    let pendingBack = "";
     if (!leaf) {
       if (dir === 1) {
-        // The reverse stays hidden until 90°. Let the cover and TOC paint
-        // before laying out the illustration on the back of the board.
-        pendingBack = nxt.left?.html || "";
-        leaf = this.createFlipLeaf(cur.right?.html || "", "", 0, true);
+        leaf = this.createFlipLeaf(cur.right?.html || "", nxt.left?.html || "", 0, true);
         this.rightSlot.innerHTML = nxt.right?.html || "";
       } else {
         const frontHtml = nxt.right?.html || "";
@@ -1900,19 +2105,16 @@ export class BookEngine {
     const lighting = this.leafLighting(leaf);
 
     const duration = Math.max(280, Math.round(820 * (1 - initialProgress)));
-    const startTs = performance.now();
+    let startTs = 0;
 
     const frame = (now: number) => {
       this.activeFlipRaf = 0;
       if (!this.isTurning) return;
+      if (!startTs) startTs = now;
       const raw = Math.max(0, Math.min(1, (now - startTs) / duration));
       const eased = this.softPaperEase(raw);
       const p = initialProgress + (1 - initialProgress) * eased;
 
-      if (pendingBack && p >= 0.08) {
-        leaf!.querySelector(".flip-face-back")!.insertAdjacentHTML("afterbegin", pendingBack);
-        pendingBack = "";
-      }
       this.applyLeafPose(leaf!, ...lighting, dir, p, true);
 
       if (this.ribbon) {
@@ -1945,13 +2147,14 @@ export class BookEngine {
   private settleCancelledCurl(rig: NonNullable<BookEngine["dragCurl"]>, fromProgress: number, biasY: number): void {
     this.isTurning = true;
     const duration = 240 + Math.round(260 * fromProgress);
-    const startTs = performance.now();
+    let startTs = 0;
     const frame = (now: number) => {
       this.activeFlipRaf = 0;
       if (!this.isTurning) return;
+      if (!startTs) startTs = now;
       const raw = Math.max(0, Math.min(1, (now - startTs) / duration));
-      // Smooth release with zero velocity at rest.
-      const eased = raw * raw * (3 - 2 * raw);
+      // Smooth easeOutCubic release with gentle settle
+      const eased = 1 - Math.pow(1 - raw, 3);
       const p = fromProgress * (1 - eased);
       const curlS = rig.reversePlay ? 1 - p : p;
       this.updateCurlRig(rig, curlS, biasY * (1 - eased));
@@ -1959,6 +2162,35 @@ export class BookEngine {
         this.activeFlipRaf = requestAnimationFrame(frame);
       } else {
         rig.root.remove();
+        this.isTurning = false;
+        this.renderCurrentSpread();
+      }
+    };
+    this.activeFlipRaf = requestAnimationFrame(frame);
+  }
+
+  private settleCancelledLeaf(leaf: HTMLElement, dir: 1 | -1, fromProgress: number): void {
+    this.isTurning = true;
+    const lighting = this.leafLighting(leaf);
+    const duration = 220 + Math.round(220 * fromProgress);
+    let startTs = 0;
+    const frame = (now: number) => {
+      this.activeFlipRaf = 0;
+      if (!this.isTurning) return;
+      if (!startTs) startTs = now;
+      const raw = Math.max(0, Math.min(1, (now - startTs) / duration));
+      const eased = 1 - Math.pow(1 - raw, 3);
+      const p = fromProgress * (1 - eased);
+      this.applyLeafPose(leaf, ...lighting, dir, p, true);
+      if (raw < 1) {
+        this.activeFlipRaf = requestAnimationFrame(frame);
+      } else {
+        leaf.remove();
+        this.shell.classList.remove("is-cover-opening");
+        this.castLeft.style.opacity = "0";
+        this.castLeft.style.transform = "";
+        this.castRight.style.opacity = "0";
+        this.castRight.style.transform = "";
         this.isTurning = false;
         this.renderCurrentSpread();
       }
@@ -2057,10 +2289,10 @@ export class BookEngine {
     });
 
     const interactiveSelector =
-      "button, a, input, textarea, label, #book-waline-mount, .wl-panel, .wl-reaction, .book-figure, .page-body img";
+      "button, a, input, textarea, label, #book-waline-mount, .wl-panel, .wl-reaction, .book-end-card, pre, code, .book-figure, .page-body img";
 
     // Click right/left side of book to flip (desktop: left page = prev, right page = next;
-    // mobile single-page: left 45% = prev, right 55% incl. bottom-right = next)
+    // mobile single-page: reserve center 56% for scroll/selection — outer 22% edges flip)
     this.rightSlot.addEventListener("click", (e) => {
       if (performance.now() < this.justDraggedUntil) return;
       if ((e.target as HTMLElement).closest(interactiveSelector)) return;
@@ -2068,10 +2300,10 @@ export class BookEngine {
       if (this.isMobile) {
         const rect = this.rightSlot.getBoundingClientRect();
         const relX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 1;
-        if (relX < 0.45) {
+        if (relX < 0.22) {
           if (this.spreadIndex > 0) this.step(-1);
-        } else if (this.spreadIndex < this.totalSpreads() - 1) {
-          this.step(1);
+        } else if (relX > 0.78) {
+          if (this.spreadIndex < this.totalSpreads() - 1) this.step(1);
         }
         return;
       }
@@ -2092,8 +2324,8 @@ export class BookEngine {
         if (!this.isMobile || e.pointerType === "touch") return;
         const rect = this.rightSlot.getBoundingClientRect();
         const relX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 1;
-        const overLeft = relX < 0.45 && this.spreadIndex > 0;
-        const overRight = !overLeft && this.spreadIndex < this.totalSpreads() - 1;
+        const overLeft = relX < 0.22 && this.spreadIndex > 0;
+        const overRight = relX > 0.78 && this.spreadIndex < this.totalSpreads() - 1;
         this.rightSlot.classList.toggle("is-hover-left", overLeft);
         this.rightSlot.classList.toggle("is-hover-right", overRight);
       },
@@ -2107,7 +2339,7 @@ export class BookEngine {
     // Real-time Drag / Touch Swipe to peel flexible paper corner live under pointer!
     this.stage.addEventListener("pointerdown", (e) => {
       if (!e.isPrimary || this.dragActive || this.isTurning || this.reducedMotion) return;
-      if ((e.target as HTMLElement).closest("button, a, input, textarea, #book-waline-mount, .toc-entry, .book-figure, .page-body img")) return;
+      if ((e.target as HTMLElement).closest("button, a, input, textarea, #book-waline-mount, .book-end-card, pre, code, .toc-entry, .book-figure, .page-body img")) return;
       this.dragActive = true;
       this.dragPointerId = e.pointerId;
       this.dragDir = 0;
@@ -2233,12 +2465,7 @@ export class BookEngine {
         if ((!cancelled && p > 0.22) || (cancelled && p > 0.36)) {
           this.animateFlip(this.spreadIndex, this.spreadIndex + dir, dir, p, leaf);
         } else {
-          leaf.remove();
-          this.castLeft.style.opacity = "0";
-          this.castLeft.style.transform = "";
-          this.castRight.style.opacity = "0";
-          this.castRight.style.transform = "";
-          this.renderCurrentSpread();
+          this.settleCancelledLeaf(leaf, dir, p);
         }
       }
     };
