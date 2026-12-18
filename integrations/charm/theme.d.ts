@@ -92,7 +92,6 @@ CustomPostFooterBottom: typeof import("/home/runner/work/garden/garden/package/s
 							interface ThemeIntegrations {
 								
     "astro-icon-fix": true,
-    "pagefind": true,
     "@astrojs/sitemap": true
 
 							}
@@ -100,7 +99,6 @@ CustomPostFooterBottom: typeof import("/home/runner/work/garden/garden/package/s
 							interface ThemeIntegrationsResolved {
 								
     "astro-icon-fix": true,
-    "pagefind": true,
     "@astrojs/sitemap": true
 
 							}
