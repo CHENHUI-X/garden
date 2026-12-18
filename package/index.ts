@@ -161,27 +161,30 @@ const configSchema = z.object({
     .optional(),
 });
 
-const theme = defineTheme({
-  name: "charm",
-  schema: configSchema,
-  integrations: [icon(), pagefind(), sitemap()],
-  imports: {
-    userCustomStyle: "./__no_match__",
-    custom: {
-      exports: {
-        CustomScriptComponent: "./src/components/Empty.astro",
-        CustomPostHeaderTop: "./src/components/Empty.astro",
-        CustomPostHeaderBottom: "./src/components/Empty.astro",
-        CustomPostFooterTop: "./src/components/Empty.astro",
-        CustomPostFooterBottom: "./src/components/Empty.astro",
+const createTheme = (withPagefind: boolean) =>
+  defineTheme({
+    name: "charm",
+    schema: configSchema,
+    integrations: withPagefind
+      ? [icon(), pagefind(), sitemap()]
+      : [icon(), sitemap()],
+    imports: {
+      userCustomStyle: "./__no_match__",
+      custom: {
+        exports: {
+          CustomScriptComponent: "./src/components/Empty.astro",
+          CustomPostHeaderTop: "./src/components/Empty.astro",
+          CustomPostHeaderBottom: "./src/components/Empty.astro",
+          CustomPostFooterTop: "./src/components/Empty.astro",
+          CustomPostFooterBottom: "./src/components/Empty.astro",
+        },
       },
     },
-  },
-});
+  });
 
-export default function (
-  themeOptions: Parameters<typeof theme>[0],
-): AstroIntegration {
+type ThemeOptions = Parameters<ReturnType<typeof createTheme>>[0];
+
+export default function (themeOptions: ThemeOptions): AstroIntegration {
   if (!themeOptions || !themeOptions.config) {
     console.error("No Charm Config Found");
     console.info(
@@ -216,7 +219,10 @@ export default function (
   if (existsSync(customStylePath))
     (themeOptions.overrides ??= {}).userCustomStyle ??= [customStylePath];
 
-  const integration = theme(themeOptions);
+  const withPagefind =
+    (themeOptions as { pages?: Record<string, boolean> }).pages?.["/search"] !==
+    false;
+  const integration = createTheme(withPagefind)(themeOptions);
   const rawConfig = themeOptions.config;
   const config = configSchema.parse(rawConfig);
 

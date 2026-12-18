@@ -3,6 +3,7 @@ import { getImage } from "astro:assets";
 import { getCollection } from "astro:content";
 import avatarImg from "../assets/avatar.png";
 import font400Url from "../assets/fonts/lxgw-975-yuan-400.woff2?url";
+import font700Url from "../assets/fonts/lxgw-975-yuan-700.woff2?url";
 import vinylSleeveImg from "../assets/vinyl-sleeve-cover.jpg";
 import { MUSIC_CONFIG } from "../config/music";
 import { currentSolarTerm } from "../scripts/solar-term";
@@ -223,6 +224,7 @@ const searchIndex = {
     <link rel="preload" as="image" href={vinylSleeveWebp.src} />
     <!-- Body weight is needed for first text paint; the 700 heading cut loads with swap. -->
     <link rel="preload" as="font" type="font/woff2" href={font400Url} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={font700Url} crossorigin />
     <!-- Dialog contents are in the HTML, while their layout styles load on demand. -->
     <style is:inline>[role="dialog"][aria-hidden="true"] { display: none; }</style>
     <!-- Anti-FOUC theme bootstrap before first paint -->
@@ -486,10 +488,12 @@ const searchIndex = {
       <!-- 03. Layered Memo Slips (Murmurs) -->
       <div class="hanger" data-action="murmur">
         <button type="button" class="hanger-btn" aria-haspopup="dialog" aria-controls="modal-murmur" aria-expanded="false" aria-label="展开碎碎念便签墙">
-          <svg class="clothespin" viewBox="0 0 24 44" aria-hidden="true">
-            <rect x="6" y="2" width="12" height="39" rx="2.5" fill="#C9A276" stroke="#6E4E2E" stroke-width="1.2" />
-            <line x1="12" y1="3" x2="12" y2="39" stroke="#8C6740" stroke-width="1" opacity="0.65" />
-            <rect x="4.5" y="16" width="15" height="5" rx="1.2" fill="#8C847B" stroke="#4D4740" stroke-width="1" />
+          <svg class="clothespin" viewBox="0 0 26 44" aria-hidden="true">
+            <rect x="8.5" y="4" width="12" height="38" rx="2.5" fill="rgba(24,16,10,0.18)" />
+            <rect x="7" y="2" width="12" height="39" rx="2.5" fill="#C9A276" stroke="#6E4E2E" stroke-width="1.2" />
+            <line x1="13" y1="3" x2="13" y2="39" stroke="#8C6740" stroke-width="1" opacity="0.65" />
+            <rect x="5.5" y="16" width="15" height="5" rx="1.2" fill="#8C847B" stroke="#4D4740" stroke-width="1" />
+            <circle cx="13" cy="18.5" r="1.4" fill="#3B352F" />
           </svg>
 
           <div class="hanger-inner">
@@ -520,10 +524,12 @@ const searchIndex = {
       <!-- 04. Vintage Airmail Postcard (Friends) -->
       <div class="hanger" data-action="friends">
         <button type="button" class="hanger-btn" aria-haspopup="dialog" aria-controls="modal-friends" aria-expanded="false" aria-label="打开朋友们明信片盒">
-          <svg class="clothespin" viewBox="0 0 24 44" aria-hidden="true">
-            <rect x="6" y="2" width="12" height="39" rx="2.5" fill="#C9A276" stroke="#6E4E2E" stroke-width="1.2" />
-            <line x1="12" y1="3" x2="12" y2="39" stroke="#8C6740" stroke-width="1" opacity="0.65" />
-            <rect x="4.5" y="16" width="15" height="5" rx="1.2" fill="#8C847B" stroke="#4D4740" stroke-width="1" />
+          <svg class="clothespin" viewBox="0 0 26 44" aria-hidden="true">
+            <rect x="8.5" y="4" width="12" height="38" rx="2.5" fill="rgba(24,16,10,0.18)" />
+            <rect x="7" y="2" width="12" height="39" rx="2.5" fill="#C9A276" stroke="#6E4E2E" stroke-width="1.2" />
+            <line x1="13" y1="3" x2="13" y2="39" stroke="#8C6740" stroke-width="1" opacity="0.65" />
+            <rect x="5.5" y="16" width="15" height="5" rx="1.2" fill="#8C847B" stroke="#4D4740" stroke-width="1" />
+            <circle cx="13" cy="18.5" r="1.4" fill="#3B352F" />
           </svg>
 
           <div class="hanger-inner">
