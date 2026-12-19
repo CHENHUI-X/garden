@@ -40,9 +40,4 @@ export default charm({
     "/categories": false,
     "/categories/[category]": false,
   },
-  overrides: {
-    components: {
-      ShootingStar: undefined,
-    },
-  },
 });

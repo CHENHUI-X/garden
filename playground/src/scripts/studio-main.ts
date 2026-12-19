@@ -39,16 +39,6 @@ function loadGaze(): Promise<GazeModule> {
   return gazePromise;
 }
 
-function initGaze(root: HTMLElement): void {
-  void loadGaze()
-    .then((mod) => mod.initGazeAvatars(root))
-    .catch(() => {});
-}
-
-function setGazePaused(root: HTMLElement | null, paused: boolean): void {
-  if (root) gazeModule?.setGazeAvatarsPaused(root, paused);
-}
-
 const ensureVinylCss = lazyStylesheet("studio-vinyl-css", vinylHifiCssUrl);
 const loadModalsCss = lazyStylesheet("studio-modals-css", modalsCssUrl);
 let modalsCssReady = false;
@@ -80,8 +70,23 @@ function initStudio(): void {
   // The static portrait is already painted; compile the gaze shader after the
   // first idle window on devices with a pointer to track.
   const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const setGazePaused = (root: HTMLElement | null, paused: boolean) => {
+    if (!root || !finePointer || reducedMotion) return;
+    if (paused) {
+      gazeModule?.setGazeAvatarsPaused(root, true);
+      return;
+    }
+    // A deep link may open a dialog before idle, or while the shader module is loading.
+    // Mount on resume too, and check the active layer again after the import resolves.
+    void loadGaze().then((mod) => {
+      if (root !== (activeModal ?? stage) || root.inert) return;
+      mod.initGazeAvatars(root);
+      mod.setGazeAvatarsPaused(root, false);
+    }).catch((error) => console.warn("Using the static portrait", error));
+  };
   const bootGaze = () => {
-    if (finePointer && !activeModal) initGaze(stage);
+    if (!activeModal) setGazePaused(stage, false);
   };
   if ("requestIdleCallback" in window) {
     window.requestIdleCallback(bootGaze, { timeout: lowPower ? 1400 : 600 });
@@ -89,7 +94,6 @@ function initStudio(): void {
     setTimeout(bootGaze, lowPower ? 600 : 150);
   }
 
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const sound = new StudioSound();
 
   // ==========================================================================
@@ -778,7 +782,6 @@ function initStudio(): void {
       }
       if (key === "about") {
         runCountUp(modal);
-        if (finePointer) initGaze(modal);
         setGazePaused(modal, false);
       }
     };
@@ -1008,7 +1011,8 @@ function initStudio(): void {
     if (activeModal === bookModal) {
       if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "m") {
         e.preventDefault();
-        openModal("vinyl", modal.querySelector<HTMLElement>(".book-vinyl-btn"));
+        const controls = bookModal.querySelectorAll<HTMLElement>('[data-open-modal="vinyl"]');
+        openModal("vinyl", Array.from(controls).find(isVisibleEl));
       } else if (e.key === "ArrowRight" || e.key === "PageDown") {
         e.preventDefault();
         bookInst?.step(1);

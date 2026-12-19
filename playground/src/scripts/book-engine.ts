@@ -37,6 +37,8 @@ interface BookPage {
   folio?: number;
 }
 
+type BookSpread = { left: BookPage | null; right: BookPage | null };
+
 const PAPER_BACK = '<div class="curl-paper-back-wrap" aria-hidden="true" inert><div class="curl-paper-bleed"></div></div>';
 const CN_NUMS = ["壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖", "拾"];
 
@@ -1092,7 +1094,7 @@ export class BookEngine {
     return 1 + Math.ceil(Math.max(0, this.pages.length - 1) / 2);
   }
 
-  private getSpreadPages(spread: number): { left: BookPage | null; right: BookPage | null } {
+  private getSpreadPages(spread: number): BookSpread {
     if (this.isMobile) {
       return { left: null, right: this.pages[spread] || null };
     }
@@ -1991,6 +1993,20 @@ export class BookEngine {
     rig.flapShadowBot.style.transform = `scaleX(${botFrac.toFixed(4)})`;
   }
 
+  // Both a live drag and a button turn need the same sheet and exposed page.
+  private startPaperTurn(cur: BookSpread, nxt: BookSpread, dir: 1 | -1) {
+    if (dir === 1) {
+      const back = this.isMobile ? PAPER_BACK : (nxt.left?.html || "");
+      const rig = this.createCurlRig(cur.right?.html || "", back, false);
+      this.rightSlot.innerHTML = nxt.right?.html || "";
+      return rig;
+    }
+    if (this.isMobile) return this.createCurlRig(nxt.right?.html || "", PAPER_BACK, false, true);
+    const rig = this.createCurlRig(cur.left?.html || "", nxt.right?.html || "", true);
+    this.leftSlot.innerHTML = nxt.left?.html || "";
+    return rig;
+  }
+
   private animateFlip(
     fromSpread: number,
     toSpread: number,
@@ -2022,36 +2038,7 @@ export class BookEngine {
     // Interior paper sheets use the realistic diagonal corner-peel curl engine!
     // Hardcover front cover retains stiff linen-board 3D hinge physics.
     if (!isHardcover && !existingLeaf) {
-      let rig = existingCurl;
-      if (!rig) {
-        if (this.isMobile) {
-          if (dir === 1) {
-            const front = cur.right?.html || "";
-            rig = this.createCurlRig(
-              front,
-              PAPER_BACK,
-              false,
-              false
-            );
-            this.rightSlot.innerHTML = nxt.right?.html || "";
-          } else {
-            const front = nxt.right?.html || "";
-            rig = this.createCurlRig(
-              front,
-              PAPER_BACK,
-              false,
-              true
-            );
-          }
-        } else if (dir === 1) {
-          rig = this.createCurlRig(cur.right?.html || "", nxt.left?.html || "", false, false);
-          this.rightSlot.innerHTML = nxt.right?.html || "";
-        } else {
-          rig = this.createCurlRig(cur.left?.html || "", nxt.right?.html || "", true, false);
-          this.leftSlot.innerHTML = nxt.left?.html || "";
-        }
-      }
-
+      const rig = existingCurl ?? this.startPaperTurn(cur, nxt, dir);
       const baseDuration = this.isMobile ? 740 : 760;
       const duration = Math.max(260, Math.round(baseDuration * (1 - initialProgress)));
       let startTs = 0;
@@ -2063,10 +2050,10 @@ export class BookEngine {
         const raw = Math.max(0, Math.min(1, (now - startTs) / duration));
         const eased = this.softPaperEase(raw);
         const p = initialProgress + (1 - initialProgress) * eased;
-        const curlS = rig!.reversePlay ? 1 - p : p;
+        const curlS = rig.reversePlay ? 1 - p : p;
         const bias = initialBiasY * (1 - eased);
 
-        this.updateCurlRig(rig!, curlS, bias);
+        this.updateCurlRig(rig, curlS, bias);
 
         if (this.ribbon) {
           const liftSine = Math.sin(p * Math.PI);
@@ -2076,11 +2063,11 @@ export class BookEngine {
         if (raw < 1) {
           this.activeFlipRaf = requestAnimationFrame(frame);
         } else {
-          rig!.root.remove();
+          rig.root.remove();
           if (this.ribbon) this.ribbon.style.transform = "";
           this.spreadIndex = toSpread;
           this.isTurning = false;
-          this.renderCurrentSpread(fromSpread === 0 && toSpread === 1, fromSpread === 0 ? undefined : rig!);
+          this.renderCurrentSpread(fromSpread === 0 && toSpread === 1, fromSpread === 0 ? undefined : rig);
         }
       };
 
@@ -2357,6 +2344,17 @@ export class BookEngine {
       { passive: false }
     );
 
+    const paintDrag = () => {
+      this.activeFlipRaf = 0;
+      if (this.dragCurl) {
+        const progress = this.dragCurl.reversePlay ? 1 - this.dragProgress : this.dragProgress;
+        this.updateCurlRig(this.dragCurl, progress, this.dragBiasY);
+      } else if (this.dragLeaf && this.dragDir) {
+        const { leaf, lighting } = this.dragLeaf;
+        this.applyLeafPose(leaf, ...lighting, this.dragDir, this.dragProgress, true);
+      }
+    };
+
     window.addEventListener("pointermove", (e) => {
       if (!this.dragActive || this.isTurning || e.pointerId !== this.dragPointerId) return;
       const dx = e.clientX - this.dragStartX;
@@ -2390,31 +2388,8 @@ export class BookEngine {
           const leaf = this.createFlipLeaf(nxt.right?.html || "", cur.left?.html || "", -180, true);
           this.dragLeaf = this.prepareLeafDrag(leaf);
           this.leftSlot.innerHTML = nxt.left?.html || "";
-        } else if (this.isMobile) {
-          if (this.dragDir === 1) {
-            const front = cur.right?.html || "";
-            this.dragCurl = this.createCurlRig(
-              front,
-              PAPER_BACK,
-              false,
-              false
-            );
-            this.rightSlot.innerHTML = nxt.right?.html || "";
-          } else {
-            const front = nxt.right?.html || "";
-            this.dragCurl = this.createCurlRig(
-              front,
-              PAPER_BACK,
-              false,
-              true
-            );
-          }
-        } else if (this.dragDir === 1) {
-          this.dragCurl = this.createCurlRig(cur.right?.html || "", nxt.left?.html || "", false, false);
-          this.rightSlot.innerHTML = nxt.right?.html || "";
         } else {
-          this.dragCurl = this.createCurlRig(cur.left?.html || "", nxt.right?.html || "", true, false);
-          this.leftSlot.innerHTML = nxt.left?.html || "";
+          this.dragCurl = this.startPaperTurn(cur, nxt, this.dragDir);
         }
       }
 
@@ -2422,13 +2397,11 @@ export class BookEngine {
         const span = Math.max(220, this.dragCurl.pageW * 1.48);
         this.dragProgress = Math.max(0.02, Math.min(0.96, Math.abs(dx) / span));
         this.dragBiasY = Math.max(-28, Math.min(48, -dy * 0.36));
-        const curlS = this.dragCurl.reversePlay ? 1 - this.dragProgress : this.dragProgress;
-        this.updateCurlRig(this.dragCurl, curlS, this.dragBiasY);
       } else if (this.dragLeaf) {
-        const { leaf, lighting, span } = this.dragLeaf;
-        this.dragProgress = Math.max(0.02, Math.min(0.95, Math.abs(dx) / span));
-        this.applyLeafPose(leaf, ...lighting, this.dragDir, this.dragProgress, true);
+        this.dragProgress = Math.max(0.02, Math.min(0.95, Math.abs(dx) / this.dragLeaf.span));
       }
+      // Keep every input for release thresholds, but only paint the last pose before vsync.
+      if (!this.activeFlipRaf) this.activeFlipRaf = requestAnimationFrame(paintDrag);
     });
 
     const finishDrag = (cancelled: boolean) => {
@@ -2445,6 +2418,8 @@ export class BookEngine {
       this.stage.classList.remove("is-dragging-page");
       if ((!this.dragLeaf && !this.dragCurl) || this.dragDir === 0) return;
 
+      // Hand the latest pose to the release animation even when up precedes the queued paint.
+      if (this.activeFlipRaf) cancelAnimationFrame(this.activeFlipRaf);
       const leaf = this.dragLeaf?.leaf;
       const curl = this.dragCurl;
       const dir = this.dragDir;

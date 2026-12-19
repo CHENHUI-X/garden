@@ -111,13 +111,9 @@ const IDLE_RETURN_MS = 3800;
 const BLINK_DURATION_MS = 175;
 
 interface RigInstance {
-  canvas: HTMLCanvasElement;
-  gl: WebGLRenderingContext;
-  program: WebGLProgram;
   uGazeLoc: WebGLUniformLocation | null;
   uBlinkLoc: WebGLUniformLocation | null;
   uHoverLoc: WebGLUniformLocation | null;
-  uWarmthLoc: WebGLUniformLocation | null;
   ready: boolean;
   visible: boolean;
   paused: boolean;
@@ -140,7 +136,6 @@ interface RigInstance {
   lastMoveAt: number;
   rafId: number;
   lastTime: number;
-  warmth: number;
   tiltDegX: number;
   tiltDegY: number;
   setPaused: (paused: boolean) => void;
@@ -163,7 +158,10 @@ function loadImage(src: string): Promise<HTMLImageElement> {
         resolve(img);
       }
     };
-    img.onerror = (err) => reject(err);
+    img.onerror = (err) => {
+      imageCache.delete(src);
+      reject(err);
+    };
     img.src = src;
   });
   imageCache.set(src, promise);
@@ -266,13 +264,9 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
   gl.viewport(0, 0, size, size);
 
   const inst: RigInstance = {
-    canvas,
-    gl,
-    program,
     uGazeLoc: null,
     uBlinkLoc: null,
     uHoverLoc: null,
-    uWarmthLoc: null,
     ready: false,
     visible: true,
     paused: false,
@@ -295,7 +289,6 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     lastMoveAt: 0,
     rafId: 0,
     lastTime: 0,
-    warmth: canvas.dataset.gazeWarmth === "true" ? 1 : 0,
     tiltDegX: Number(canvas.dataset.gazeTiltX ?? "4.5"),
     tiltDegY: Number(canvas.dataset.gazeTiltY ?? "5.5"),
     setPaused: () => {},
@@ -319,12 +312,10 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
 
   const drawFrame = () => {
     if (!inst.ready) return;
-    inst.gl.useProgram(inst.program);
-    inst.gl.uniform2f(inst.uGazeLoc, inst.gx, inst.gy);
-    inst.gl.uniform1f(inst.uBlinkLoc, inst.blinkVal);
-    inst.gl.uniform1f(inst.uHoverLoc, inst.hover);
-    inst.gl.uniform1f(inst.uWarmthLoc, inst.warmth);
-    inst.gl.drawArrays(inst.gl.TRIANGLES, 0, 3);
+    gl.uniform2f(inst.uGazeLoc, inst.gx, inst.gy);
+    gl.uniform1f(inst.uBlinkLoc, inst.blinkVal);
+    gl.uniform1f(inst.uHoverLoc, inst.hover);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     const rotY = (inst.gx * inst.tiltDegY).toFixed(2);
     const rotX = (-inst.gy * inst.tiltDegX).toFixed(2);
@@ -491,19 +482,22 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     inst.rectDirty = true;
   };
 
+  const resume = () => {
+    inst.rectDirty = true;
+    if (!inst.ready || !inst.visible || inst.paused || document.hidden) return;
+    if (!inst.blinkTimer && !inst.blinkStart) scheduleNextBlink(2200 + Math.random() * 1400);
+    // Pausing mid-blink cancels the frame that normally reopens the eyes.
+    const motion = Math.abs(inst.tx - inst.gx) + Math.abs(inst.ty - inst.gy) + Math.abs(inst.targetHover - inst.hover);
+    if (inst.blinkStart || pointerMoved || motion > 0.002) scheduleTick();
+  };
+
   const observer = new IntersectionObserver(
     (entries) => {
       const entry = entries[0];
       if (!entry) return;
       inst.visible = entry.isIntersecting;
       if (inst.visible) {
-        inst.rectDirty = true;
-        if (inst.ready && !inst.paused && !inst.blinkTimer && inst.blinkStart === 0) {
-          scheduleNextBlink(2200 + Math.random() * 1400);
-        }
-        if (Math.abs(inst.tx - inst.gx) + Math.abs(inst.ty - inst.gy) > 0.002) {
-          scheduleTick();
-        }
+        resume();
       } else {
         if (inst.rafId !== 0) {
           window.cancelAnimationFrame(inst.rafId);
@@ -525,8 +519,8 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
         window.clearTimeout(inst.blinkTimer);
         inst.blinkTimer = 0;
       }
-    } else if (inst.ready && inst.visible && !inst.paused && !inst.blinkTimer && inst.blinkStart === 0) {
-      scheduleNextBlink(2200 + Math.random() * 1400);
+    } else {
+      resume();
     }
   };
 
@@ -557,14 +551,8 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
         window.clearTimeout(inst.idleTimer);
         inst.idleTimer = 0;
       }
-    } else if (inst.ready && inst.visible) {
-      inst.rectDirty = true;
-      if (!inst.blinkTimer && inst.blinkStart === 0) {
-        scheduleNextBlink(2200 + Math.random() * 1400);
-      }
-      if (Math.abs(inst.tx - inst.gx) + Math.abs(inst.ty - inst.gy) + Math.abs(inst.targetHover - inst.hover) > 0.002) {
-        scheduleTick();
-      }
+    } else {
+      resume();
     }
   };
 
@@ -619,7 +607,8 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     inst.uGazeLoc = gl.getUniformLocation(program, "uGaze");
     inst.uBlinkLoc = gl.getUniformLocation(program, "uBlink");
     inst.uHoverLoc = gl.getUniformLocation(program, "uHover");
-    inst.uWarmthLoc = gl.getUniformLocation(program, "uWarmth");
+    // This canvas owns a single program and its portrait tint never changes.
+    gl.uniform1f(gl.getUniformLocation(program, "uWarmth"), canvas.dataset.gazeWarmth === "true" ? 1 : 0);
     programReady = true;
     maybeReady();
   };

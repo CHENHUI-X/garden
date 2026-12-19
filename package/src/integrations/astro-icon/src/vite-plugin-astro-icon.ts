@@ -1,8 +1,7 @@
-import type { AstroConfig, AstroIntegrationLogger } from "astro";
+import type { AstroConfig, AstroIntegrationLogger, ViteUserConfig } from "astro";
 import { createHash } from "node:crypto";
 import { parse, resolve } from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import type { Plugin } from "vite";
 import type {
   AstroIconCollectionMap,
   IconCollection,
@@ -11,6 +10,12 @@ import type {
 import loadLocalCollection from "./loaders/loadLocalCollection.js";
 import loadIconifyCollections from "./loaders/loadIconifyCollections.js";
 
+// Use the Vite version supplied by Astro, including its dev-server hook types.
+type VitePlugin = Extract<
+  NonNullable<ViteUserConfig["plugins"]>[number],
+  { name: string }
+>;
+
 interface PluginContext extends Pick<AstroConfig, "root" | "output"> {
   logger: AstroIntegrationLogger;
 }
@@ -18,7 +23,7 @@ interface PluginContext extends Pick<AstroConfig, "root" | "output"> {
 export function createPlugin(
   { include = {}, iconDir = "src/icons", svgoOptions }: IntegrationOptions,
   ctx: PluginContext,
-): Plugin {
+): VitePlugin {
   let collections: AstroIconCollectionMap | undefined;
   const { root } = ctx;
   const virtualModuleId = "virtual:astro-icon";
