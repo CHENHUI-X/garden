@@ -68,17 +68,21 @@
   --accent: #b54a38;
   --accent-ink: #9f321f;
   --accent-soft: rgba(200, 75, 49, 0.12);
-  --seal-ink: #f49b82;
+  --seal-ink: var(--book-foil);
   --cobalt: #23418f;
   --cobalt-soft: rgba(35, 65, 143, 0.1);
   --rule: rgba(22, 21, 19, 0.14);
   --rule-strong: rgba(22, 21, 19, 0.82);
   --rope-color: #6b5b49;
   --rope-shadow: rgba(35, 27, 18, 0.16);
-  --book-cover: #11443e;
-  --book-cover-2: #37746a;
-  --book-foil: #ffe8b9;
-  --book-binding: linear-gradient(145deg, var(--book-cover-2), var(--book-cover) 58%, #172827);
+  --book-cover: #774028;
+  --book-cover-2: #b16838;
+  --book-foil: #fff0c5;
+  --book-binding:
+    linear-gradient(150deg, #120c2126, transparent 64%),
+    repeating-linear-gradient(0deg, #ffffff09, transparent 1px 3px),
+    repeating-linear-gradient(90deg, #0000000b, transparent 1px 2px),
+    linear-gradient(135deg, var(--book-cover-2), var(--book-cover) 56%, color-mix(in srgb, var(--book-cover), #130f20 36%));
   /* One foil plate, shared by the hanging journal and the reader's turning cover. */
   --book-plate: url("../assets/moonrise.svg");
   --book-tooling: radial-gradient(
@@ -149,9 +153,9 @@ html.dark {
   --rule-strong: rgba(235, 229, 218, 0.75);
   --rope-color: #a49077;
   --rope-shadow: rgba(0, 0, 0, 0.55);
-  --book-cover: #12363d;
-  --book-cover-2: #2b5557;
-  --book-foil: #ffe2ab;
+  --book-cover: #39448b;
+  --book-cover-2: #797aba;
+  --book-foil: #fff1c6;
   --stamp-ink: #e49579;
   --stamp-paper: #291b16;
   --book-spine-shadow: rgba(0, 0, 0, 0.55);
@@ -256,13 +260,105 @@ button {
   pointer-events: none;
   overflow: hidden;
   contain: strict;
-  background: url("/images/window.webp") center / cover no-repeat;
+  --day-scene: url("/images/window.webp?v=paper");
+  --night-scene: url("/images/moonlit.webp?v=paper");
+  background: #f6e8d4 var(--day-scene) 76% 70% / cover no-repeat;
 }
-html.dark .studio-ambient { background-image: url("/images/moonlit.webp"); }
-@media (max-aspect-ratio: 4/5) {
-  .studio-ambient { background-image: url("/images/window-tall.webp"); }
-  html.dark .studio-ambient { background-image: url("/images/moonlit-tall.webp"); }
+
+html.dark .studio-ambient {
+  background-position: 17% 70%;
+  background-color: #293b75;
+  background-image: linear-gradient(#0c183d66, #19225430 58%, transparent), var(--night-scene);
 }
+
+@media (max-aspect-ratio: 13/10) {
+  .studio-ambient {
+    --day-scene: url("/images/window-square.webp?v=paper");
+    --night-scene: url("/images/moonlit-square.webp?v=paper");
+    background-position: 75% 78%;
+    background-size: max(100vw, 105vh) auto;
+  }
+  html.dark .studio-ambient {
+    background-position: 10% 60%;
+    background-size: cover;
+  }
+}
+
+@media (max-aspect-ratio: 7/10) {
+  .studio-ambient {
+    --day-scene: url("/images/window-tall.webp?v=paper");
+    --night-scene: url("/images/moonlit-tall.webp?v=paper");
+    background-position: 82% 40%;
+    background-size: cover;
+  }
+}
+
+/* On short phones the lower clothesline occupies more of the campsite. */
+@media (max-aspect-ratio: 7/10) and (max-height: 719px) {
+  .studio-ambient {
+    background-size: max(100vw, 62vh) auto;
+    background-position: 88% top;
+  }
+}
+
+/* Limit the scene palette to the studio; reading sheets retain their own contrast. */
+.studio-ambient, .top-bar, .clothesline-stage, .bottom-strip {
+  --card: #fff5df;
+  --ink: #422f27;
+  --accent-ink: #93441e;
+  --paper: var(--card);
+  --sheet: var(--card);
+  --accent: var(--accent-ink);
+  --ink-soft: var(--ink);
+  --muted: color-mix(in srgb, var(--ink) 82%, var(--card));
+  --rule: color-mix(in srgb, var(--ink) 18%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --toolbar-accent: color-mix(in srgb, var(--accent) 16%, var(--card));
+}
+
+html.dark :is(.studio-ambient, .top-bar, .clothesline-stage, .bottom-strip) {
+  --card: #1d2345;
+  --ink: #faf7ff;
+  --accent-ink: #ffdb92;
+  --glass: rgba(21, 29, 68, 0.64);
+}
+
+.clothesline-stage {
+  --print: #99431f;
+  --print-ink: #472c21;
+  --photo: #fff5df;
+  --note: #f8dfb4;
+  --mail: #e7dfd0;
+  --postmark: #645244;
+}
+
+html.dark .clothesline-stage {
+  --print: #67397f;
+  --print-ink: #2e2950;
+  --photo: #f8f1ff;
+  --note: #efe5f7;
+  --mail: #d8e2fe;
+  --postmark: #384685;
+}
+
+/* Physical paper stays light at night, so its ink must stay dark. */
+.art-polaroid, .memo-front, .art-postcard, .mini-book-peek {
+  --ink: var(--print-ink);
+  --ink-soft: var(--ink);
+  --muted: color-mix(in srgb, var(--ink) 82%, white);
+  --accent-ink: var(--print);
+  --accent: var(--print);
+  --accent-soft: color-mix(in srgb, var(--print) 8%, transparent);
+  --rule: color-mix(in srgb, var(--ink) 22%, transparent);
+  --rule-strong: var(--print);
+  --cobalt: var(--postmark);
+}
+
+.clothespin rect:nth-child(2) {
+  fill: color-mix(in srgb, var(--note), #9c6b3e 42%);
+  stroke: color-mix(in srgb, var(--print-ink), #ac7941 50%);
+}
+
 .blossoms i {
   position: absolute;
   top: 8%;
@@ -271,7 +367,7 @@ html.dark .studio-ambient { background-image: url("/images/moonlit.webp"); }
   width: 9px;
   height: 14px;
   border-radius: 80% 15% 75% 20%;
-  background: linear-gradient(130deg, #ffe0da, #e9949e);
+  background: linear-gradient(130deg, var(--book-foil), var(--accent-ink));
 }
 .blossoms i:nth-child(2) { left: 28%; animation-delay: -8s; }
 .blossoms i:nth-child(3) { left: 81%; animation-delay: -4s; }
@@ -843,7 +939,7 @@ html.dark .portal-btn {
   margin-inline: auto;
   padding: 5px 10px;
   border-radius: 18px;
-  background-color: color-mix(in srgb, var(--paper) 82%, transparent);
+  background-color: color-mix(in srgb, var(--paper) 94%, transparent);
   backdrop-filter: blur(8px);
   border: 1px solid var(--glass-border);
   color: var(--ink);
@@ -904,7 +1000,7 @@ html.dark .portal-btn {
 .art-polaroid {
   width: clamp(146px, 11.8vw, 186px);
   padding: 10px 10px 14px;
-  background: #fff8e9;
+  background: var(--photo);
   border-radius: 3px;
   border: 1px solid rgba(22, 21, 19, 0.09);
   box-shadow: var(--shadow-soft), 0 1px 0 rgba(255, 255, 255, 0.7) inset;
@@ -981,10 +1077,10 @@ html.dark .portal-btn {
   font-size: 9.5px;
   font-weight: 600;
   letter-spacing: 0.14em;
-  color: #ffe8b8;
-  background: rgba(22, 21, 19, 0.72);
+  color: var(--photo);
+  background: var(--print-ink);
   border-radius: 2px;
-  box-shadow: 0 0 0 3px rgba(22, 21, 19, 0.72);
+  box-shadow: 0 0 0 3px var(--print-ink);
 }
 
 .polaroid-meta {
@@ -1027,11 +1123,7 @@ html.dark .portal-btn {
   letter-spacing: 0.12em;
   transform: rotate(6deg);
   border-radius: 1px;
-  box-shadow: 0 3px 8px rgba(200, 75, 49, 0.28);
-}
-
-html.dark .polaroid-tape {
-  background: #b54a38;
+  box-shadow: 0 3px 8px #0003;
 }
 
 
@@ -1080,7 +1172,7 @@ html.dark .polaroid-tape {
   left: 3px;
   right: -10px;
   border-radius: 3px 10px 10px 3px;
-  background: #141821;
+  background: color-mix(in srgb, var(--book-cover), black 58%);
   z-index: 0;
 }
 
@@ -1121,7 +1213,7 @@ html.dark .polaroid-tape {
   content: "";
   position: absolute;
   inset: 8px 8px 8px 16px;
-  border: 1px solid rgba(232, 220, 198, 0.22);
+  border: 1px solid color-mix(in srgb, var(--book-foil) 45%, transparent);
   border-radius: 2px 6px 6px 2px;
   pointer-events: none;
 }
@@ -1182,7 +1274,6 @@ html.dark .polaroid-tape {
 .mini-book-vol {
   font-size: 9.5px;
   letter-spacing: 0.18em;
-  opacity: 0.72;
 }
 
 .mini-book-seal {
@@ -1222,7 +1313,6 @@ html.dark .polaroid-tape {
   font-family: var(--font-serif);
   font-style: italic;
   font-size: 12px;
-  opacity: 0.86;
   letter-spacing: 0.04em;
   white-space: nowrap;
   overflow: hidden;
@@ -1242,7 +1332,6 @@ html.dark .polaroid-tape {
 
 .mini-book-latest {
   font-size: 10.5px;
-  opacity: 0.8;
   min-width: 0;
   flex: 1;
   white-space: nowrap;
@@ -1253,7 +1342,6 @@ html.dark .polaroid-tape {
 .mini-book-count {
   font-size: 9.5px;
   letter-spacing: 0.1em;
-  opacity: 0.86;
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -1266,7 +1354,7 @@ html.dark .polaroid-tape {
   width: 13px;
   height: 20px;
   border-radius: 2px 2px 0 0;
-  background: linear-gradient(180deg, var(--accent) 0%, #9b2e19 100%);
+  background: linear-gradient(180deg, var(--accent) 0%, var(--print) 100%);
   box-shadow: 0 -2px 6px rgba(155, 46, 25, 0.22);
   z-index: 2;
   transform-origin: bottom center;
@@ -1294,7 +1382,7 @@ html.dark .polaroid-tape {
 .memo-back-2 {
   position: absolute;
   inset: 4px -2px -4px 2px;
-  background: #e9e0cf;
+  background: color-mix(in srgb, var(--note), var(--print-ink) 25%);
   transform: rotate(-4.5deg);
   z-index: 1;
   box-shadow: 0 10px 24px -14px rgba(24, 19, 13, 0.26);
@@ -1303,18 +1391,10 @@ html.dark .polaroid-tape {
 .memo-back-1 {
   position: absolute;
   inset: 2px 0 -2px 0;
-  background: #f3ede0;
+  background: color-mix(in srgb, var(--note), var(--print-ink) 11%);
   transform: rotate(3.2deg);
   z-index: 2;
   box-shadow: 0 12px 26px -14px rgba(24, 19, 13, 0.26);
-}
-
-html.dark .memo-back-2 {
-  background: #352e27;
-}
-
-html.dark .memo-back-1 {
-  background: #2f2822;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1330,7 +1410,7 @@ html.dark .memo-back-1 {
 .memo-front {
   position: relative;
   z-index: 3;
-  background: #ffedcf;
+  background: var(--note);
   padding: 18px 16px 16px;
   box-shadow: var(--shadow-soft);
   /* Subtle ruled notebook lines */
@@ -1341,17 +1421,6 @@ html.dark .memo-back-1 {
     rgba(22, 21, 19, 0.055) 24px
   );
   background-position: 0 14px;
-}
-
-html.dark .memo-front {
-  background-color: #42312d;
-  --muted: #cab9a5;
-  background-image: repeating-linear-gradient(
-    transparent,
-    transparent 23px,
-    rgba(235, 229, 218, 0.065) 23px,
-    rgba(235, 229, 218, 0.065) 24px
-  );
 }
 
 .memo-header {
@@ -1408,7 +1477,7 @@ html.dark .memo-front {
 /* --- Artifact 4: Airmail Postcard (Friends) --- */
 .art-postcard {
   width: clamp(152px, 12.6vw, 192px);
-  background: #e0ede9;
+  background: linear-gradient(120deg, #ffffff25, transparent 80%), var(--mail);
   border-radius: 3px;
   padding: 14px 14px 11px;
   position: relative;
@@ -1418,16 +1487,6 @@ html.dark .memo-front {
   flex-direction: column;
   gap: 9px;
   overflow: hidden;
-}
-
-html.dark .art-polaroid {
-  background: #443c31;
-  --muted: #d2c2aa;
-}
-
-html.dark .art-postcard {
-  background: #2a393a;
-  --muted: #b8c6c1;
 }
 
 /* Vintage airmail top/bottom stripe */
@@ -2420,7 +2479,7 @@ html.dark .gesture-hint {
 .hang-sleeve-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(16, 13, 10, 0.34) 0%, transparent 42%, rgba(16, 13, 10, 0.82) 100%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--book-cover) 60%, transparent), transparent 60%, #100e17ee);
   pointer-events: none;
   z-index: 2;
 }
@@ -2530,13 +2589,13 @@ html.dark .gesture-hint {
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--print);
   color: #fff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 4px 12px rgba(200, 75, 49, 0.55);
+  box-shadow: 0 4px 12px #0003;
   transition: transform 0.22s var(--ease-spring), filter 0.2s ease;
 }
 
@@ -2939,7 +2998,9 @@ html.dark .gesture-hint {
     gap: 1rem;
     grid-column: 1 / -1;
     max-width: 100%;
-    text-shadow: 0 0 6px var(--sheet), 0 0 3px var(--sheet);
+    background: color-mix(in srgb, var(--card) 88%, transparent);
+    border-radius: 20px;
+    padding: 2px 13px;
   }
   .motto-eyebrow { display: none; }
   .motto-meta { color: var(--ink); }
@@ -3000,8 +3061,8 @@ html.dark .gesture-hint {
     width: var(--vinyl-play-size);
     height: var(--vinyl-play-size);
     border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 4px 12px rgba(200, 75, 49, 0.55);
+    background: var(--print);
+    box-shadow: 0 4px 12px #0003;
     transition: scale 0.22s var(--ease-spring);
   }
 

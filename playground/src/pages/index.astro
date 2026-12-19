@@ -238,10 +238,10 @@ const searchIndex = {
             document.documentElement.classList.add("dark");
           }
           const isDark = document.documentElement.classList.contains("dark");
-          const isTall = window.matchMedia && window.matchMedia("(max-aspect-ratio: 4/5)").matches;
-          const bgHref = isDark
-            ? (isTall ? "/images/moonlit-tall.webp" : "/images/moonlit.webp")
-            : (isTall ? "/images/window-tall.webp" : "/images/window.webp");
+          // Match the artwork selected by .studio-ambient before the stylesheet arrives.
+          const shape = matchMedia("(max-aspect-ratio: 7/10)").matches ? "-tall"
+            : matchMedia("(max-aspect-ratio: 13/10)").matches ? "-square" : "";
+          const bgHref = "/images/" + (isDark ? "moonlit" : "window") + shape + ".webp?v=paper";
           const link = document.createElement("link");
           link.rel = "preload";
           link.as = "image";
