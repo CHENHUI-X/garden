@@ -1082,10 +1082,9 @@ function initStudio(): void {
   });
 
   const bgBtn = document.getElementById("btn-anime-bg");
-  let animeBooted = false;
+  let resumeAnime: (() => void) | undefined;
   const enableAnimeLayer = () => {
-    if (animeBooted) return;
-    animeBooted = true;
+    if (resumeAnime) return resumeAnime();
     const imgA = document.getElementById("studio-bg-a") as HTMLImageElement | null;
     const imgB = document.getElementById("studio-bg-b") as HTMLImageElement | null;
     if (!imgA || !imgB) return;
@@ -1116,7 +1115,7 @@ function initStudio(): void {
         } else {
           current = el;
           el.classList.add("visible");
-          if (canRotate()) preload();
+          scheduleNext();
         }
       };
       const failed = () => {
@@ -1131,6 +1130,15 @@ function initStudio(): void {
       el.onerror = failed;
       el.src = pickUrl();
     };
+    // Wait through the fade before decoding a second full-size image, including on first use.
+    let nextTimer = 0;
+    const scheduleNext = () => {
+      window.clearTimeout(nextTimer);
+      nextTimer = window.setTimeout(() => {
+        if (canRotate()) preload();
+      }, 1600);
+    };
+    resumeAnime = () => current ? scheduleNext() : preload();
     preload();
     window.setInterval(() => {
       if (!canRotate()) return;
@@ -1140,9 +1148,7 @@ function initStudio(): void {
       current?.classList.remove("visible");
       current = ready;
       ready = null;
-      window.setTimeout(() => {
-        if (canRotate()) preload();
-      }, 1600);
+      scheduleNext();
     }, lowPower ? 60000 : 30000);
   };
 

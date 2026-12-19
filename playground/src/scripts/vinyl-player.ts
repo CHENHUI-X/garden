@@ -151,7 +151,11 @@ export class VinylPlayerEngine {
   private meterRaf = 0;
   private vuLeft = -42;
   private vuRight = -42;
+  private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   private specBars = new Float32Array(28);
+  private readonly spectrumWeights = Array.from(this.specBars, (_, i) =>
+    0.45 + Math.sin((i / (this.specBars.length - 1)) * Math.PI) * 0.72
+  );
   private eqCanvas: HTMLCanvasElement | null = null;
   private eqCtx: CanvasRenderingContext2D | null = null;
   private eqW = 168;
@@ -404,7 +408,7 @@ export class VinylPlayerEngine {
 
   private startMeterLoop(): void {
     if (this.meterRaf || document.hidden) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (this.reducedMotion.matches) return;
 
     const draw = (now: number) => {
       if (!this.modal.classList.contains("is-open") || document.hidden) {
@@ -480,13 +484,12 @@ export class VinylPlayerEngine {
 
         for (let i = 0; i < count; i++) {
           const u = i / (count - 1);
-          const bell = Math.sin(u * Math.PI);
           let target = 0.08;
           if (this.isPlaying) {
             const wave1 = 0.5 + 0.5 * Math.sin(t * 5.2 + i * 0.45);
             const wave2 = 0.5 + 0.5 * Math.cos(t * 9.6 - i * 0.62);
             const pulse = 0.5 + 0.5 * Math.sin(t * 3.1 + u * 4.2);
-            target = (0.16 + (wave1 * 0.42 + wave2 * 0.28 + pulse * 0.22) * (0.45 + bell * 0.72)) * volScale;
+            target = (0.16 + (wave1 * 0.42 + wave2 * 0.28 + pulse * 0.22) * this.spectrumWeights[i]) * volScale;
           }
           const previous = this.specBars[i];
           this.specBars[i] += (target - previous) * (this.isPlaying ? 0.22 : 0.12);
@@ -800,7 +803,7 @@ export class VinylPlayerEngine {
       if (nextEl) {
         nextEl.classList.add("is-current");
         if (scroll && this.lyricFullListEl.offsetParent) {
-          const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+          const behavior = this.reducedMotion.matches ? "auto" : "smooth";
           nextEl.scrollIntoView({ behavior, block: "center" });
         }
       }
@@ -1031,10 +1034,7 @@ export class VinylPlayerEngine {
   }
 
   private animatePlayMorph(target: 0 | 1): void {
-    const reduced =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced || Math.abs(this.morphProgress - target) < 0.001) {
+    if (this.reducedMotion.matches || Math.abs(this.morphProgress - target) < 0.001) {
       if (this.morphRaf) {
         cancelAnimationFrame(this.morphRaf);
         this.morphRaf = 0;
@@ -1091,12 +1091,7 @@ export class VinylPlayerEngine {
       this.sound.tickNotch(center / Math.max(1, n - 1));
     }
 
-    if (
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return;
-    }
+    if (this.reducedMotion.matches) return;
 
     const weights = [0.22, 0.56, 1.0, 0.56, 0.22];
     for (let offset = -2; offset <= 2; offset++) {
@@ -1119,14 +1114,14 @@ export class VinylPlayerEngine {
     this.wakeLastTs = now;
     const decay = Math.exp(-8.2 * dt);
     const n = this.wakeBars.length;
-    let maxE = 0;
+    let moving = false;
 
     for (let i = 0; i < n; i++) {
       if (!this.wakeEnergy[i]) continue;
       const e = this.wakeEnergy[i] * decay;
       this.wakeEnergy[i] = e;
-      if (e > maxE) maxE = e;
       if (e > 0.004) {
+        moving = true;
         const sy = 1 + e * 1.35;
         this.wakeBars[i].style.transform = `scaleY(${sy.toFixed(3)})`;
       } else {
@@ -1137,7 +1132,7 @@ export class VinylPlayerEngine {
       }
     }
 
-    if (maxE > 0.005) {
+    if (moving) {
       this.wakeRaf = requestAnimationFrame((ts) => this.stepWakeLoop(ts));
     } else {
       this.wakeRaf = 0;
