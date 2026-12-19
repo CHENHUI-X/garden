@@ -416,11 +416,11 @@ html.anime-on .anime-layer {
 }
 
 .anime-layer img.visible {
-  opacity: 0.22;
+  opacity: 0.25;
 }
 
 html.dark .anime-layer img.visible {
-  opacity: 0.26;
+  opacity: 0.29;
 }
 
 /* Combined dust + Verlet clothesline GPU canvas */
