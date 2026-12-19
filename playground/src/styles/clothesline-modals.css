@@ -1035,6 +1035,7 @@ html.dark .social-chip {
 }
 
 .search-results {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -2862,12 +2863,6 @@ html.dark .curl-back-sheen {
   opacity: 0.48;
 }
 
-.end-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 .end-btn {
   display: inline-flex;
   align-items: center;
@@ -3454,6 +3449,17 @@ html.dark .pin-waline-slot .wl-btn.primary {
   }
 }
 
+/* The horizontal portrait layout sets the height of both card faces. */
+@media (min-width: 601px) and (max-width: 960px) {
+  .dossier-back-inner {
+    padding-block: 10px;
+  }
+
+  .dossier-back-rule {
+    margin: 10px auto;
+  }
+}
+
 @media (max-width: 600px) {
   .dossier-front {
     padding: 18px;
@@ -3864,6 +3870,10 @@ html.dark .pin-waline-slot .wl-btn.primary {
 }
 
 @media (max-width: 360px) {
+  .about-hero-heading {
+    font-size: clamp(28px, 8.6vw, 32px);
+  }
+
   .book-topbar {
     padding: 0 10px;
   }
@@ -3880,10 +3890,6 @@ html.dark .pin-waline-slot .wl-btn.primary {
   .book-top-right .ctrl-btn {
     min-width: 28px;
     height: 28px;
-  }
-
-  .book-top-right .ctrl-btn::before {
-    inset: -10px -1px;
   }
 
   .book-tab {

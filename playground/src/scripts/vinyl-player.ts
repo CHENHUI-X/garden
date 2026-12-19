@@ -134,6 +134,10 @@ export class VinylPlayerEngine {
   private rpm45 = false;
   private crackleOn = false;
   private consecutiveErrors = 0;
+  private playToken = 0;
+  private playRequested = false;
+  private skipTimer = 0;
+  private lyricRequest: AbortController | null = null;
   private lyrics: LyricLine[] = [];
   private activeLyricIdx = -1;
   private loadingPromise: Promise<void> | null = null;
@@ -333,7 +337,7 @@ export class VinylPlayerEngine {
     this.audio.playbackRate = this.rpm45 ? 1.12 : 1.0;
     this.audio.load();
     if (track.lrc) {
-      this.loadLyrics(track.lrc, this.currentIdx);
+      void this.loadLyrics(track.lrc);
     } else {
       this.renderImmersiveLyrics();
     }
@@ -523,17 +527,8 @@ export class VinylPlayerEngine {
     this.statusNoteEl.classList.toggle("is-shown", Boolean(msg));
   }
 
-  private async fetchWithTimeout(url: string, ms = 5500): Promise<Response> {
-    const ctrl = new AbortController();
-    const timer = window.setTimeout(() => ctrl.abort(), ms);
-    try {
-      return await fetch(url, { signal: ctrl.signal });
-    } finally {
-      window.clearTimeout(timer);
-    }
-  }
-
   public async loadPlaylist(id: string): Promise<void> {
+    this.cancelPlaybackRequest();
     this.playlistId = id;
     // Stop appending the previous playlist while the replacement is in flight.
     const token = ++this.trackRenderToken;
@@ -781,17 +776,18 @@ export class VinylPlayerEngine {
 
   private syncActiveLyricUi(scroll = false): void {
     const found = this.activeLyricIdx;
-    if (found < 0 || !this.lyrics[found]) return;
-    if (this.lyricCurEl) this.lyricCurEl.textContent = this.lyrics[found].text;
-    if (this.lyricNextEl) this.lyricNextEl.textContent = this.lyrics[found + 1]?.text || "";
+    if (!this.lyrics.length) return;
+    const preview = Math.max(0, found);
+    if (this.lyricCurEl) this.lyricCurEl.textContent = this.lyrics[preview].text;
+    if (this.lyricNextEl) this.lyricNextEl.textContent = this.lyrics[preview + 1]?.text || "";
     if (this.lyricFullListEl) {
       const nextEl = this.lyricRowEls[found] ?? null;
       if (this.activeLyricRowEl && this.activeLyricRowEl !== nextEl) {
         this.activeLyricRowEl.classList.remove("is-current");
       }
+      this.activeLyricRowEl = nextEl;
       if (nextEl) {
         nextEl.classList.add("is-current");
-        this.activeLyricRowEl = nextEl;
         if (scroll && this.lyricFullListEl.offsetParent) {
           const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
           nextEl.scrollIntoView({ behavior, block: "center" });
@@ -814,6 +810,10 @@ export class VinylPlayerEngine {
 
   public selectTrack(idx: number, autoPlay: boolean): void {
     if (!this.tracks.length) return;
+    // Loading a playlist can itself be part of a pending play request.
+    if (!this.loadingPromise || autoPlay) this.cancelPlaybackRequest();
+    this.lyricRequest?.abort();
+    this.lyricRequest = null;
     this.currentIdx = ((idx % this.tracks.length) + this.tracks.length) % this.tracks.length;
     const track = this.tracks[this.currentIdx];
 
@@ -825,7 +825,10 @@ export class VinylPlayerEngine {
     }
     if (this.miniTitle) this.miniTitle.textContent = track.name;
     if (this.miniSub) this.miniSub.textContent = track.artist;
-    if (this.progressBar) this.progressBar.value = "0";
+    if (this.progressBar) {
+      this.progressBar.value = "0";
+      this.progressBar.style.setProperty("--prog", "0%");
+    }
     this.syncWakeProgress(0);
     this.showTime(0);
     if (this.durTimeEl) this.durTimeEl.textContent = "00:00";
@@ -851,20 +854,25 @@ export class VinylPlayerEngine {
     }
   }
 
-  private async loadLyrics(lrcUrl: string, trackIndex: number): Promise<void> {
+  private async loadLyrics(lrcUrl: string): Promise<void> {
+    // A row index can refer to a different song after switching playlists.
+    const request = new AbortController();
+    this.lyricRequest = request;
+    const timer = window.setTimeout(() => request.abort(), 4500);
     try {
-      const res = await this.fetchWithTimeout(lrcUrl, 4500);
-      if (!res.ok || trackIndex !== this.currentIdx) return;
+      const res = await fetch(lrcUrl, { signal: request.signal });
+      if (!res.ok) return;
       const text = await res.text();
-      if (trackIndex !== this.currentIdx) return;
-      this.lyrics = parseLrc(text);
-      if (this.lyrics.length > 0 && this.lyricCurEl && this.lyricNextEl) {
-        this.lyricCurEl.textContent = this.lyrics[0].text;
-        this.lyricNextEl.textContent = this.lyrics[1]?.text || "";
-      }
-      this.renderImmersiveLyrics();
+      if (!request.signal.aborted) this.lyrics = parseLrc(text);
     } catch {
-      this.renderImmersiveLyrics();
+      // Offline, timeout and unavailable lyrics all use the empty state.
+    } finally {
+      window.clearTimeout(timer);
+      if (this.lyricRequest === request) {
+        this.lyricRequest = null;
+        this.renderImmersiveLyrics();
+        this.syncLyricTime(true);
+      }
     }
   }
 
@@ -880,22 +888,32 @@ export class VinylPlayerEngine {
     this.tonearmEl.style.setProperty("--arm-angle", `${deg.toFixed(2)}deg`);
   }
 
+  private cancelPlaybackRequest(): void {
+    this.playToken++;
+    this.playRequested = false;
+    window.clearTimeout(this.skipTimer);
+  }
+
   public async play(): Promise<void> {
-    if (this.loadingPromise) await this.loadingPromise;
+    const pending = this.loadingPromise ?? (!this.tracks.length ? this.loadPlaylist(this.playlistId) : null);
+    window.clearTimeout(this.skipTimer);
+    const token = ++this.playToken;
+    this.playRequested = true;
+    if (pending) await pending;
+    if (token !== this.playToken) return;
     if (!this.tracks.length) {
-      await this.loadPlaylist(this.playlistId);
-      if (!this.tracks.length) return;
+      this.playRequested = false;
+      return;
     }
     this.hydratePendingTrack();
-    if (!this.audio.src) {
-      this.selectTrack(this.currentIdx, false);
-    }
+    if (this.audio.error) this.audio.load();
     if (!this.isPlaying) {
       this.sound.vinylNeedleDrop();
     }
     try {
       this.audio.playbackRate = this.rpm45 ? 1.12 : 1.0;
       await this.audio.play();
+      if (token !== this.playToken) return;
       this.isPlaying = true;
       this.consecutiveErrors = 0;
       this.setStatus("");
@@ -903,13 +921,18 @@ export class VinylPlayerEngine {
       this.syncPlayUi();
       this.syncMiniDockVisibility();
     } catch {
+      // Media errors have their own skip handler. Ignore superseded play attempts.
+      if (token !== this.playToken || this.audio.error) return;
+      this.playRequested = false;
       this.isPlaying = false;
+      this.sound.setVinylAmbience(false);
       this.syncPlayUi();
       this.setStatus("请再点一次播放", false);
     }
   }
 
   public pause(): void {
+    this.cancelPlaybackRequest();
     this.audio.pause();
     this.isPlaying = false;
     this.sound.setVinylAmbience(false);
@@ -918,7 +941,7 @@ export class VinylPlayerEngine {
   }
 
   public togglePlay(): void {
-    if (this.isPlaying) this.pause();
+    if (this.isPlaying || this.playRequested) this.pause();
     else this.play();
   }
 
@@ -1110,38 +1133,34 @@ export class VinylPlayerEngine {
     }
   }
 
+  private syncLyricTime(force = false): void {
+    if (!this.lyrics.length) return;
+    const cur = this.audio.currentTime;
+    // parseLrc sorts timestamps. The last matching line wins, including ties and seeks.
+    let lo = 0;
+    let hi = this.lyrics.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (cur >= this.lyrics[mid].time) lo = mid + 1;
+      else hi = mid;
+    }
+    const found = lo - 1;
+    if (!force && found === this.activeLyricIdx) return;
+    this.activeLyricIdx = found;
+    if (this.miniSub && this.isPlaying) {
+      this.miniSub.textContent = this.lyrics[found]?.text ?? this.tracks[this.currentIdx].artist;
+    }
+    if (this.modal.classList.contains("is-open")) this.syncActiveLyricUi(true);
+  }
+
   private bindAudioEvents(): void {
     this.audio.addEventListener("loadedmetadata", () => {
       if (this.durTimeEl) this.durTimeEl.textContent = formatTime(this.audio.duration);
     });
 
     this.audio.addEventListener("timeupdate", () => {
-      const cur = this.audio.currentTime;
-      const modalOpen = this.modal.classList.contains("is-open");
-      if (modalOpen) {
-        this.syncTimeProgressUi();
-      }
-
-      if (this.lyrics.length > 0) {
-        // parseLrc sorts timestamps. The last matching line wins, including ties and seeks.
-        let lo = 0;
-        let hi = this.lyrics.length;
-        while (lo < hi) {
-          const mid = (lo + hi) >>> 1;
-          if (cur >= this.lyrics[mid].time) lo = mid + 1;
-          else hi = mid;
-        }
-        const found = lo - 1;
-        if (found !== this.activeLyricIdx && found >= 0) {
-          this.activeLyricIdx = found;
-          if (this.miniSub && this.isPlaying) {
-            this.miniSub.textContent = this.lyrics[found].text;
-          }
-          if (modalOpen) {
-            this.syncActiveLyricUi(true);
-          }
-        }
-      }
+      if (this.modal.classList.contains("is-open")) this.syncTimeProgressUi();
+      this.syncLyricTime();
     });
 
     this.audio.addEventListener("ended", () => this.next(false));
@@ -1157,6 +1176,9 @@ export class VinylPlayerEngine {
     this.audio.addEventListener("play", () => {
       if (!this.isPlaying) {
         this.isPlaying = true;
+        if (this.miniSub && this.lyrics[this.activeLyricIdx]) {
+          this.miniSub.textContent = this.lyrics[this.activeLyricIdx].text;
+        }
         if (this.crackleOn) this.sound.setVinylAmbience(true);
         this.syncPlayUi();
       }
@@ -1164,12 +1186,15 @@ export class VinylPlayerEngine {
     });
 
     this.audio.addEventListener("error", () => {
-      if (!this.audio.src) return;
+      // A failed preload must never start music without a play action.
+      if (!this.audio.error || !this.playRequested) return;
       this.consecutiveErrors++;
       if (this.consecutiveErrors <= Math.min(5, this.tracks.length)) {
         this.setStatus("当前曲目受版权/VIP 限制，已自动切至下一首 · 可去网易云听完整版 ↗", true);
-        window.setTimeout(() => this.next(true), 650);
+        window.clearTimeout(this.skipTimer);
+        this.skipTimer = window.setTimeout(() => this.next(true), 650);
       } else {
+        this.cancelPlaybackRequest();
         this.isPlaying = false;
         this.sound.setVinylAmbience(false);
         this.syncPlayUi();

@@ -508,6 +508,8 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     // Pausing mid-blink cancels the frame that normally reopens the eyes.
     const motion = Math.abs(inst.tx - inst.gx) + Math.abs(inst.ty - inst.gy) + Math.abs(inst.targetHover - inst.hover);
     if (inst.blinkStart || pointerMoved || motion > 0.002) scheduleTick();
+    // Pausing cancels the idle timer. A settled gaze has no frame left to restart it.
+    else if (!inst.idleTimer) scheduleIdleReturn(performance.now());
   };
 
   const observer = new IntersectionObserver(

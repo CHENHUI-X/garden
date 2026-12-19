@@ -243,10 +243,9 @@ function initStudio(): void {
 
   let activeModal: HTMLElement | null = null;
   let closingModal: HTMLElement | null = null;
-  let returnToModalKey: string | null = null;
+  const modalParents: { modal: HTMLElement; focus: HTMLElement | null }[] = [];
   let lastTriggerEl: HTMLElement | null = null;
   let lastFocusEl: HTMLElement | null = null;
-  let nestedFocusEl: HTMLElement | null = null;
   let activeAnim: Animation | null = null;
   let modalToken = 0;
   const loadStatus = document.getElementById("studio-load-status")!;
@@ -255,10 +254,8 @@ function initStudio(): void {
     key: string;
     sourceEl: HTMLElement | null;
     slug?: string;
-    token: number;
     showTimer: number;
   } | null = null;
-  let loadSeq = 0;
 
   const setLoadStatus = (text: string, clearAfter = 0): void => {
     window.clearTimeout(loadStatusClearTimer);
@@ -335,11 +332,11 @@ function initStudio(): void {
 
   const getFocusables = (root: HTMLElement): HTMLElement[] =>
     Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
-      (el) => el.getClientRects().length > 0
+      (el) => el.tabIndex >= 0 && !el.closest("[inert]") && el.getClientRects().length > 0
     );
 
   const isVisibleEl = (el: HTMLElement | null): el is HTMLElement =>
-    Boolean(el?.isConnected && el.getClientRects().length > 0);
+    Boolean(el?.isConnected && !el.closest("[inert]") && el.getClientRects().length > 0);
 
   // A trigger may be a non-focusable wrapper (e.g. .hanger); fall back to its
   // first focusable child so closing a dialog can return focus sensibly.
@@ -615,19 +612,10 @@ function initStudio(): void {
   }
 
   function startPendingLoad(key: string, sourceEl?: HTMLElement | null, slug?: string): void {
-    // A second tap on the same entry shares the in-flight load; a different
-    // entry supersedes the previous pending request instead of being dropped.
-    if (pendingLoad && pendingLoad.key === key) {
-      setLoadStatus("正在加载…");
-      return;
-    }
-    cancelPendingLoad();
-    const token = ++loadSeq;
     const entry = {
       key,
       sourceEl: sourceEl ?? null,
       slug,
-      token,
       showTimer: 0,
     };
     pendingLoad = entry;
@@ -665,28 +653,27 @@ function initStudio(): void {
     modal.inert = false;
     if (mode === "abort") return;
     if (mode === "top") {
-      returnToModalKey = null;
+      modalParents.length = 0;
       document.documentElement.classList.remove("has-modal-open");
-      if (window.location.search) {
-        try {
-          window.history.replaceState(null, "", "/");
-        } catch {
-          // ignore
-        }
+      const url = new URL(window.location.href);
+      const key = url.searchParams.get("open");
+      if (key && modalMap[key] instanceof HTMLElement) {
+        url.searchParams.delete("open");
+        if (key === "book") url.searchParams.delete("slug");
+        window.history.replaceState(window.history.state, "", url);
       }
       return;
     }
-    const parentKey = returnToModalKey;
-    const parent = parentKey ? modalMap[parentKey] : null;
-    returnToModalKey = null;
-    if (parent && parent !== modal) {
+    const entry = modalParents.pop();
+    if (entry) {
+      const { modal: parent, focus } = entry;
       parent.classList.add("is-open");
       parent.setAttribute("aria-hidden", "false");
       activeModal = parent;
-      syncModalTriggers(parentKey, true);
+      syncModalTriggers(modalKeyOf(parent), true);
       if (parent === modalMap.about) setGazePaused(parent, false);
       vinylInst?.syncMiniDockVisibility();
-      const target = isVisibleEl(nestedFocusEl) ? nestedFocusEl : (getFocusables(parent)[0] ?? null);
+      const target = isVisibleEl(focus) ? focus : (getFocusables(parent)[0] ?? null);
       target?.focus({ preventScroll: true });
       return;
     }
@@ -716,18 +703,11 @@ function initStudio(): void {
     if (prevClosing) finalizeClose(prevClosing, "abort");
 
     const wasOpen = Boolean(activeModal);
-    const hadParent = Boolean(prevClosing) && !resumed && Boolean(returnToModalKey);
-
-    // Remember where focus came from so closing the dialog can restore it.
     const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (!wasOpen && !resumed) {
-      if (!hadParent) {
-        const fromActive = activeEl && activeEl !== document.body ? focusTarget(activeEl) : null;
-        lastFocusEl = fromActive ?? focusTarget(sourceEl ?? null);
-        nestedFocusEl = null;
-      }
-    } else if (wasOpen && activeEl && activeEl !== document.body) {
-      nestedFocusEl = activeEl;
+    if (!wasOpen && !resumed && !modalParents.length) {
+      const fromActive = activeEl && activeEl !== document.body ? focusTarget(activeEl) : null;
+      lastFocusEl = fromActive ?? focusTarget(sourceEl ?? null);
+      lastTriggerEl = sourceEl ?? null;
     }
 
     if (wasOpen && activeModal) {
@@ -738,8 +718,7 @@ function initStudio(): void {
       } else if (prev === bookModal) {
         bookInst?.cancelActiveTurn();
       }
-      // Remember the parent dialog so closing the nested one returns to it.
-      returnToModalKey = prevKey;
+      modalParents.push({ modal: prev, focus: prev.contains(activeEl) ? activeEl : null });
       activeModal = null;
       if (prevKey) syncModalTriggers(prevKey, false);
       prev.classList.remove("is-open", "is-opening");
@@ -747,15 +726,15 @@ function initStudio(): void {
         document.activeElement.blur();
       }
       prev.setAttribute("aria-hidden", "true");
-    } else if (!resumed && !hadParent) {
-      returnToModalKey = null;
     }
+    // Revisiting an ancestor (e.g. book → search → book) must not create a cycle.
+    const ancestor = modalParents.findIndex((entry) => entry.modal === modal);
+    if (ancestor >= 0) modalParents.length = ancestor;
 
     closingModal = null;
     activeModal = modal;
     document.documentElement.classList.add("has-modal-open");
     modal.inert = false;
-    if (!wasOpen && !resumed) lastTriggerEl = sourceEl || null;
     syncModalTriggers(key, true);
     clothesline.setPaused(true);
     setGazePaused(stage, true);
@@ -851,8 +830,14 @@ function initStudio(): void {
 
   function openModal(key: string, sourceEl?: HTMLElement | null, slug?: string): void {
     const modal = modalMap[key];
-    if (!modal) return;
-    if (pendingLoad && pendingLoad.key === key) return;
+    if (!(modal instanceof HTMLElement)) return;
+    if (pendingLoad?.key === key) {
+      pendingLoad.sourceEl = sourceEl ?? null;
+      pendingLoad.slug = slug;
+      return;
+    }
+    // A ready dialog supersedes an outstanding import just like a cold one.
+    cancelPendingLoad();
     const needsBook = key === "book" && !bookInst;
     const needsVinyl = key === "vinyl" && !vinylInst;
     if (!modalsCssReady || needsBook || needsVinyl) {
@@ -870,9 +855,7 @@ function initStudio(): void {
     }
     if (!activeModal) return;
     const modal = activeModal;
-    const isNested = Boolean(
-      returnToModalKey && modalMap[returnToModalKey] && modalMap[returnToModalKey] !== modal
-    );
+    const isNested = modalParents.length > 0;
     // Read the live visual state first so an interrupted open/close continues
     // from where it is instead of snapping.
     const visual = activeAnim ? readVisual(modal) : null;
@@ -977,6 +960,7 @@ function initStudio(): void {
   });
 
   window.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing) return;
     // Trap Tab inside the open dialog. Lightboxes installed inside modals run
     // their own trap (and handle Escape / arrows in capture phase).
     if (e.key === "Tab" && activeModal && !document.querySelector(".book-lightbox")) {
@@ -1017,13 +1001,14 @@ function initStudio(): void {
       }
     }
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "t") {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key.toLowerCase() === "t") {
       e.preventDefault();
       toggleTheme();
       return;
     }
     if (activeModal === bookModal) {
-      if (!e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "m") {
+      if (e.key.toLowerCase() === "m") {
         e.preventDefault();
         const controls = bookModal.querySelectorAll<HTMLElement>('[data-open-modal="vinyl"]');
         openModal("vinyl", Array.from(controls).find(isVisibleEl));
@@ -1109,58 +1094,55 @@ function initStudio(): void {
       if (fallback) return `https://api.horosama.com/random.php?_t=${Date.now()}`;
       return (portrait ? "https://api.yppp.net/pe.php" : "https://api.yppp.net/pc.php") + "?_t=" + Date.now();
     };
-    const load = (el: HTMLImageElement, cb?: () => void) => {
-      let triedFallback = false;
+    const canRotate = () =>
+      document.documentElement.classList.contains("anime-on") &&
+      !document.hidden && !activeModal && !document.querySelector(".book-lightbox");
+    let current: HTMLImageElement | null = null;
+    let ready: HTMLImageElement | null = null;
+    let loading = false;
+    const preload = () => {
+      if (loading || ready) return;
+      const el = current === imgA ? imgB : imgA;
+      loading = true;
       el.decoding = "async";
       el.setAttribute("fetchpriority", "low");
-      const done = () => {
-        cb?.();
-        el.onload = null;
-        el.onerror = null;
+      let triedFallback = false;
+      const finish = (ok: boolean) => {
+        loading = false;
+        el.onload = el.onerror = null;
+        if (!ok) return;
+        if (current) {
+          ready = el;
+        } else {
+          current = el;
+          el.classList.add("visible");
+          if (canRotate()) preload();
+        }
+      };
+      const failed = () => {
+        if (triedFallback) return finish(false);
+        triedFallback = true;
+        el.src = pickUrl(true);
       };
       el.onload = () => {
-        // 解码完成后再切换可见，避免整屏图片解码阻塞合成帧
-        if (typeof el.decode === "function") {
-          el.decode().then(done, done);
-        } else {
-          done();
-        }
+        if (typeof el.decode === "function") el.decode().then(() => finish(true), failed);
+        else finish(true);
       };
-      el.onerror = () => {
-        if (!triedFallback) {
-          triedFallback = true;
-          el.src = pickUrl(true);
-        } else {
-          el.onerror = null;
-        }
-      };
-      el.src = pickUrl(false);
+      el.onerror = failed;
+      el.src = pickUrl();
     };
-    load(imgA, () => {
-      imgA.classList.add("visible");
-      load(imgB);
-    });
-    let cur = "a";
+    preload();
     window.setInterval(() => {
-      if (!document.documentElement.classList.contains("anime-on") || document.hidden) return;
-      // The wallpaper sits behind an opaque modal: don't fetch/decode full-screen
-      // art that nobody can see.
-      if (activeModal || document.querySelector(".book-lightbox")) return;
-      if (cur === "a") {
-        imgB.classList.add("visible");
-        imgA.classList.remove("visible");
-        cur = "b";
-        setTimeout(() => {
-          if (document.documentElement.classList.contains("anime-on") && !document.hidden && !activeModal) load(imgA);
-        }, 1600);
-      } else {
-        imgA.classList.add("visible");
-        imgB.classList.remove("visible");
-        cur = "a";
-        setTimeout(() => {
-          if (document.documentElement.classList.contains("anime-on") && !document.hidden && !activeModal) load(imgB);
-        }, 1600);
-      }
+      if (!canRotate()) return;
+      // Keep the last frame if the next image failed or is still decoding.
+      if (!ready) return preload();
+      ready.classList.add("visible");
+      current?.classList.remove("visible");
+      current = ready;
+      ready = null;
+      window.setTimeout(() => {
+        if (canRotate()) preload();
+      }, 1600);
     }, lowPower ? 60000 : 30000);
   };
 
@@ -1199,25 +1181,34 @@ function initStudio(): void {
       return null;
     }
   })();
+  let lastMinute = NaN;
+  let lastDay = NaN;
   const updateTime = () => {
+    const now = new Date();
+    const minute = Math.floor(now.getTime() / 60000);
+    if (minute === lastMinute) return;
+    lastMinute = minute;
     if (clockEl) {
       let timeText = "";
       if (cnTimeFmt) {
-        timeText = cnTimeFmt.format(new Date());
+        timeText = cnTimeFmt.format(now);
       } else {
-        const d = new Date();
-        timeText = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+        timeText = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
       }
       setRollingText(clockEl, timeText, { staggerMs: 28 });
     }
-    const diff = Math.max(1, Math.floor((Date.now() - FOUNDED_MS) / 86400000) + 1);
+    // The founding timestamp is midnight in Beijing, also the solar term day boundary.
+    const day = Math.floor((now.getTime() - FOUNDED_MS) / 86400000);
+    if (day === lastDay) return;
+    lastDay = day;
+    const diff = Math.max(1, day + 1);
     if (daysEl) {
       setRollingText(daysEl, String(diff), { staggerMs: 28 });
       const statDays = document.getElementById("stat-days-num");
       if (statDays) statDays.dataset.countTarget = String(diff);
     }
     if (mottoDaysEl) mottoDaysEl.textContent = String(diff);
-    if (mottoTermEl) mottoTermEl.textContent = currentSolarTerm(new Date());
+    if (mottoTermEl) mottoTermEl.textContent = currentSolarTerm(now);
   };
   updateTime();
   window.setInterval(() => {
@@ -1625,7 +1616,7 @@ function initStudio(): void {
   const params = new URLSearchParams(window.location.search);
   const openParam = params.get("open");
   const slugParam = params.get("slug") || undefined;
-  if (openParam && modalMap[openParam]) {
+  if (openParam) {
     requestAnimationFrame(() => openModal(openParam, null, slugParam));
   }
 

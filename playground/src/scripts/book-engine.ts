@@ -10,7 +10,6 @@
 import { loadWaline } from "./waline";
 import type { StudioSound } from "./studio-sound";
 import { setRollingText } from "./rolling-digits";
-import { lowPower } from "./quality";
 
 export interface PostMeta {
   slug: string;
@@ -83,7 +82,6 @@ export class BookEngine {
   private isMobile = false;
   private fontSize = 15.8;
   private reducedMotion = false;
-  private walineMountedFor = "";
   private imageMetaCache = new Map<string, { w: number; h: number; ratio: number }>();
   private preloadedImageSrcs = new Set<string>();
   private closeLightbox: (() => void) | null = null;
@@ -315,23 +313,23 @@ export class BookEngine {
   private scheduleDeferredRebuild(): void {
     window.clearTimeout(this.deferredRebuildTimer);
     this.deferredRebuildTimer = window.setTimeout(() => {
-      if (this.modal.classList.contains("is-open") && !this.isTurning && !this.dragActive) {
-        void this.rebuild(true);
-      }
+      // rebuild reschedules itself if the flip or drag is still in progress.
+      if (this.modal.classList.contains("is-open")) void this.rebuild(true);
     }, 220);
   }
 
   private scheduleImagePreload(delayMs = 450): void {
     window.clearTimeout(this.preloadTimer);
     this.preloadTimer = window.setTimeout(() => {
-      if (this.modal.classList.contains("is-open") && !this.isTurning && !this.dragActive) {
-        this.preloadUnknownImages();
-      }
+      if (!this.modal.classList.contains("is-open")) return;
+      if (this.isTurning || this.dragActive) this.scheduleImagePreload();
+      else this.preloadUnknownImages();
     }, delayMs);
   }
 
   /** Build / rebuild pages whenever book opens or viewport/font size changes */
   public async rebuild(preserveRatio = false): Promise<void> {
+    window.clearTimeout(this.deferredRebuildTimer);
     if ((this.isTurning || this.dragActive) && this.paginationKey) {
       this.scheduleDeferredRebuild();
       return;
@@ -356,20 +354,17 @@ export class BookEngine {
           start = performance.now();
         }
       }
-      if (id === this.rebuildId && this.pendingSlug) {
-        const slug = this.pendingSlug;
-        this.pendingSlug = null;
-        this.openChapterBySlug(slug);
-      }
     } finally {
       if (id === this.rebuildId) {
         this.rebuilding = false;
       }
     }
+    if (id === this.rebuildId && this.pendingSlug) this.openChapterBySlug(this.pendingSlug);
   }
 
   private *layoutPages(preserveRatio: boolean): Generator<void> {
     this.cancelActiveTurn();
+    const wasToc = this.spreadIndex === (this.isMobile ? 2 : 1);
     const prevTotal = Math.max(1, this.totalSpreads() - 1);
     const ratio = preserveRatio ? this.spreadIndex / prevTotal : 0;
 
@@ -411,25 +406,26 @@ export class BookEngine {
     this.measureBox.style.setProperty("--book-img-max-h", `${imgMaxH}px`);
     if (!closed) this.scheduleImagePreload(450);
 
-    this.pages = [];
-    this.chapterStartPage = [];
+    // A resize can supersede this generator at any yield. Keep the cached book intact.
+    const pages: BookPage[] = [];
+    const chapterStartPage: number[] = [];
 
     // Page 0: Cover
-    this.pages.push({
+    pages.push({
       kind: "cover",
       html: this.renderCoverHtml(),
     });
 
     // Page 1: Frontispiece (扉页)
-    this.pages.push({
+    pages.push({
       kind: "frontispiece",
       html: this.renderFrontispieceHtml(),
       folio: 1,
     });
 
     // Placeholder Page 2: TOC (filled after chapter page numbers are known!)
-    const tocPageIndex = this.pages.length;
-    this.pages.push({
+    const tocPageIndex = pages.length;
+    pages.push({
       kind: "toc",
       html: "",
       folio: 2,
@@ -438,13 +434,13 @@ export class BookEngine {
     // Paginate every real blog post into discrete print pages
     for (const [chIdx, post] of this.posts.entries()) {
       yield;
-      const startFolio = this.pages.length;
-      this.chapterStartPage.push(startFolio);
+      const startFolio = pages.length;
+      chapterStartPage.push(startFolio);
       const chunks = yield* this.paginatePost(post, chIdx, pageW, pageH, imgMaxH);
       chunks.forEach((chunkHtml, partIdx) => {
-        const folio = this.pages.length;
+        const folio = pages.length;
         const isLastPart = partIdx === chunks.length - 1;
-        this.pages.push({
+        pages.push({
           kind: "chapter",
           chapterIdx: chIdx,
           chapterTitle: post.title,
@@ -460,6 +456,10 @@ export class BookEngine {
         });
       });
     }
+
+    this.pages = pages;
+    this.chapterStartPage = chapterStartPage;
+    const chaptersEnd = pages.length;
 
     // Ensure Appendix starts on a clean Left page on desktop (odd index in pages array)
     if (!this.isMobile && this.pages.length % 2 === 0) {
@@ -500,10 +500,12 @@ export class BookEngine {
     });
 
     // Fill TOC now that we have exact folio numbers for every chapter!
-    this.pages[tocPageIndex].html = this.renderTocHtml();
+    this.pages[tocPageIndex].html = this.renderTocHtml(chaptersEnd);
     this.paginationKey = key;
 
-    if (preserveRatio) {
+    if (preserveRatio && wasToc) {
+      this.spreadIndex = this.pageIndexToSpread(2);
+    } else if (preserveRatio) {
       this.spreadIndex = Math.min(this.totalSpreads() - 1, Math.round(ratio * (this.totalSpreads() - 1)));
     } else {
       this.spreadIndex = Math.min(this.spreadIndex, this.totalSpreads() - 1);
@@ -960,11 +962,11 @@ export class BookEngine {
     `;
   }
 
-  private renderTocHtml(): string {
+  private renderTocHtml(chaptersEnd: number): string {
     const itemsHtml = this.posts
       .map((post, idx) => {
         const startPage = this.chapterStartPage[idx] ?? 3;
-        const nextStart = this.chapterStartPage[idx + 1] ?? this.appendixPageIdx;
+        const nextStart = this.chapterStartPage[idx + 1] ?? chaptersEnd;
         const pageSpan = Math.max(1, nextStart - startPage);
         return `
           <li>
@@ -1145,7 +1147,9 @@ export class BookEngine {
   private prepareUnderlay(): void {
     this.prepareRaf = 0;
     const page = this.getSpreadPages(1).right!;
-    this.rightSlot.firstElementChild!.insertAdjacentHTML("afterend", page.html);
+    const cover = this.rightSlot.firstElementChild!;
+    cover.insertAdjacentHTML("afterend", page.html);
+    cover.nextElementSibling?.setAttribute("inert", "");
   }
 
   private startCover() {
@@ -1183,6 +1187,7 @@ export class BookEngine {
     const leftPeel = `<div class="corner-peel corner-peel-left ${canPrev ? "enabled" : ""}" aria-hidden="true"></div>`;
     const rightPeel = `<div class="corner-peel corner-peel-right ${canNext && !isClosed ? "enabled" : ""}" aria-hidden="true"></div>`;
     if (landedCover) {
+      this.rightSlot.firstElementChild?.removeAttribute("inert");
       // The actual first pages are already in place. Keep their laid-out text and SVG.
       this.leftSlot.querySelector(".corner-peel-left")?.classList.add("enabled");
       if (this.isMobile) this.rightSlot.insertAdjacentHTML("beforeend", leftPeel);
@@ -1566,7 +1571,6 @@ export class BookEngine {
       });
       mount.dataset.loaded = "true";
       delete mount.dataset.loading;
-      this.walineMountedFor = slug;
     } catch {
       delete mount.dataset.loading;
       mount.innerHTML = `
@@ -1596,7 +1600,7 @@ export class BookEngine {
   /** Jump to any spread with smooth 3D page flip animation */
   public goToSpread(targetSpread: number): void {
     const clamped = Math.max(0, Math.min(this.totalSpreads() - 1, targetSpread));
-    if (clamped === this.spreadIndex || this.isTurning || this.dragDir !== 0) return;
+    if (clamped === this.spreadIndex || this.rebuilding || this.isTurning || this.dragDir !== 0) return;
 
     if (this.reducedMotion) {
       this.spreadIndex = clamped;
@@ -2325,7 +2329,7 @@ export class BookEngine {
 
     // Real-time Drag / Touch Swipe to peel flexible paper corner live under pointer!
     this.stage.addEventListener("pointerdown", (e) => {
-      if (!e.isPrimary || this.dragActive || this.isTurning || this.reducedMotion) return;
+      if (!e.isPrimary || e.button !== 0 || this.rebuilding || this.dragActive || this.isTurning || this.reducedMotion) return;
       if ((e.target as HTMLElement).closest("button, a, input, textarea, #book-waline-mount, .book-end-card, pre, code, .toc-entry, .book-figure, .page-body img")) return;
       this.dragActive = true;
       this.dragPointerId = e.pointerId;
@@ -2460,7 +2464,12 @@ export class BookEngine {
       "wheel",
       (e) => {
         if (!this.modal.classList.contains("is-open")) return;
-        if ((e.target as HTMLElement).closest("#book-waline-mount, .book-end-card")) return;
+        if (e.ctrlKey || e.metaKey) return;
+        const target = e.target as Element;
+        if (target.closest("#book-waline-mount, .book-end-card, pre")) return;
+        const body = target.closest<HTMLElement>(".page-body");
+        if (body && Math.abs(e.deltaY) >= Math.abs(e.deltaX) && body.scrollHeight > body.clientHeight &&
+            getComputedStyle(body).overflowY === "auto") return;
         const now = performance.now();
         if (now - this.wheelLock < 420) return;
         const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
