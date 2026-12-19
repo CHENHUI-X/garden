@@ -59,6 +59,7 @@ interface HangingItem {
   targetRy: number;
   sheenX: number;
   sheenY: number;
+  sheenDirty: boolean;
   tiltDirty: boolean;
   dispX: number;
   dispY: number;
@@ -279,7 +280,7 @@ export class ClotheslineEngine {
 
     els.forEach((el, idx) => {
       const innerEl = el.querySelector<HTMLElement>(".hanger-inner") || el;
-      const sheenEl = el.querySelector<HTMLElement>(".card-sheen");
+      const sheenEl = el.querySelector<HTMLElement>(".card-sheen > span");
       const m = mobileMap[idx] || { rope: 0, node: 13 };
       this.items.push({
         el,
@@ -304,6 +305,7 @@ export class ClotheslineEngine {
         tiltRy: 0,
         targetRx: 0,
         targetRy: 0,
+        sheenDirty: false,
         sheenX: 50,
         sheenY: 50,
         tiltDirty: false,
@@ -827,6 +829,7 @@ export class ClotheslineEngine {
               item.targetRy = (nx - 0.5) * 12;
               item.sheenX = (nx - 0.5) * 160;
               item.sheenY = (ny - 0.5) * 180;
+              item.sheenDirty = true;
               item.tiltDirty = true;
             }
           }
@@ -989,11 +992,12 @@ export class ClotheslineEngine {
       item.tiltRy += (item.targetRy - item.tiltRy) * ease;
       // Follow the pointer directly: the CSS lift transition would otherwise
       // restart every frame and fight the inline transform.
-      item.el.classList.add("is-tilting");
+      item.el.classList.toggle("is-tilting", true);
       item.innerEl.style.transform = `translate3d(0,-7px,0) scale(1.03) rotateX(${item.tiltRx.toFixed(2)}deg) rotateY(${item.tiltRy.toFixed(2)}deg)`;
-      if (item.sheenEl) {
-        item.sheenEl.style.setProperty("--sx", `${item.sheenX.toFixed(1)}px`);
-        item.sheenEl.style.setProperty("--sy", `${item.sheenY.toFixed(1)}px`);
+      // The highlight follows the pointer, not the spring's settling frames.
+      if (item.sheenEl && item.sheenDirty) {
+        item.sheenDirty = false;
+        item.sheenEl.style.transform = `translate3d(${item.sheenX.toFixed(1)}px, ${item.sheenY.toFixed(1)}px, 0)`;
       }
       if (Math.abs(item.targetRx - item.tiltRx) < 0.04 && Math.abs(item.targetRy - item.tiltRy) < 0.04) {
         item.tiltDirty = false;

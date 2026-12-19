@@ -157,6 +157,7 @@ export class VinylPlayerEngine {
   private platterVel = 0;
   private vinylDiscEl: HTMLElement | null = null;
   private lyricRowEls: HTMLElement[] = [];
+  private activeTrackRow: Element | null = null;
   private activeLyricRowEl: HTMLElement | null = null;
   private vuNeedleL: HTMLElement | null = null;
   private vuNeedleR: HTMLElement | null = null;
@@ -194,6 +195,7 @@ export class VinylPlayerEngine {
   private wakeRect: DOMRect | null = null;
   private wakeBars: HTMLElement[] = [];
   private wakeEnergy = new Float32Array(36);
+  private playedBarCount = 0;
   private wakeRaf = 0;
   private wakeLastTs = 0;
   private wakeLastBarIdx = -1;
@@ -337,10 +339,16 @@ export class VinylPlayerEngine {
     }
   }
 
+  private showTime(seconds: number): void {
+    if (!this.curTimeEl) return;
+    const text = formatTime(seconds);
+    if (this.curTimeEl.textContent !== text) this.curTimeEl.textContent = text;
+  }
+
   private syncTimeProgressUi(): void {
     const cur = this.audio.currentTime;
     const dur = this.audio.duration || 0;
-    if (this.curTimeEl) this.curTimeEl.textContent = formatTime(cur);
+    this.showTime(cur);
     if (this.progressBar && dur > 0) {
       const ratio = cur / dur;
       this.progressBar.value = String(Math.round(ratio * 1000));
@@ -527,6 +535,11 @@ export class VinylPlayerEngine {
 
   public async loadPlaylist(id: string): Promise<void> {
     this.playlistId = id;
+    // Stop appending the previous playlist while the replacement is in flight.
+    const token = ++this.trackRenderToken;
+    this.activeTrackRow = null;
+    this.thumbObserver?.disconnect();
+    this.thumbQueue = [];
     const run = async () => {
       if (this.playlistLinkEl) {
         this.playlistLinkEl.href = `https://music.163.com/#/playlist?id=${encodeURIComponent(id)}`;
@@ -607,6 +620,7 @@ export class VinylPlayerEngine {
         });
       }
 
+      if (token !== this.trackRenderToken) return;
       if (parsed && parsed.length > 0) {
         this.tracks = parsed;
         this.currentIdx = 0;
@@ -615,6 +629,7 @@ export class VinylPlayerEngine {
           this.trackCountEl.textContent = `共 ${parsed.length} 首`;
         }
         await this.renderGate;
+        if (token !== this.trackRenderToken) return;
         this.renderTrackList();
         this.selectTrack(0, false);
         return;
@@ -635,7 +650,7 @@ export class VinylPlayerEngine {
     };
 
     this.loadingPromise = run().finally(() => {
-      this.loadingPromise = null;
+      if (token === this.trackRenderToken) this.loadingPromise = null;
     });
     return this.loadingPromise;
   }
@@ -715,29 +730,27 @@ export class VinylPlayerEngine {
 
   private renderTrackList(): void {
     if (!this.trackListEl) return;
-    this.thumbObserver?.disconnect();
-    this.thumbQueue = [];
-    this.thumbActiveCount = 0;
-    const token = ++this.trackRenderToken;
+    const token = this.trackRenderToken;
     this.trackListEl.innerHTML = "";
 
     // Playlists can hold ~300 tracks. Rendering them all at once blocked the
     // main thread for ~70ms right after the open animation. Build the first
     // screenful immediately, then append the rest in yielded chunks.
     const CHUNK = 36;
+    const chunk = document.createElement("template");
     let idx = 0;
     const step = () => {
       if (token !== this.trackRenderToken || !this.trackListEl) return;
       const end = Math.min(this.tracks.length, idx + CHUNK);
       let html = "";
       for (let i = idx; i < end; i++) html += this.trackRowHtml(this.tracks[i], i);
-      this.trackListEl.insertAdjacentHTML("beforeend", html);
-      const imgs = Array.from(
-        this.trackListEl.querySelectorAll<HTMLImageElement>("img[data-pic]:not([data-thumb-observed])")
-      );
-      imgs.forEach((img) => {
-        img.dataset.thumbObserved = "1";
-      });
+      // Only query the incoming rows. Re-scanning the entire list per chunk is quadratic.
+      chunk.innerHTML = html;
+      const imgs = Array.from(chunk.content.querySelectorAll<HTMLImageElement>("img[data-pic]"));
+      this.trackListEl.appendChild(chunk.content);
+      if (idx <= this.currentIdx && this.currentIdx < end) {
+        this.activeTrackRow = this.trackListEl.children.item(this.currentIdx);
+      }
       this.observeThumbs(imgs);
       idx = end;
       if (idx < this.tracks.length) window.setTimeout(step, 16);
@@ -789,12 +802,14 @@ export class VinylPlayerEngine {
 
   private highlightActiveRow(): void {
     if (!this.trackListEl) return;
-    const rows = this.trackListEl.querySelectorAll<HTMLElement>(".track-row");
-    rows.forEach((row, i) => {
-      const active = i === this.currentIdx;
-      row.classList.toggle("is-active", active);
-      row.classList.toggle("is-playing", active && this.isPlaying);
-    });
+    const row = this.trackListEl.children.item(this.currentIdx);
+    const next = row?.hasAttribute("data-track-idx") ? row : null;
+    if (this.activeTrackRow !== next) {
+      this.activeTrackRow?.classList.remove("is-active", "is-playing");
+      next?.classList.add("is-active");
+      this.activeTrackRow = next;
+    }
+    next?.classList.toggle("is-playing", this.isPlaying);
   }
 
   public selectTrack(idx: number, autoPlay: boolean): void {
@@ -812,7 +827,7 @@ export class VinylPlayerEngine {
     if (this.miniSub) this.miniSub.textContent = track.artist;
     if (this.progressBar) this.progressBar.value = "0";
     this.syncWakeProgress(0);
-    if (this.curTimeEl) this.curTimeEl.textContent = "00:00";
+    this.showTime(0);
     if (this.durTimeEl) this.durTimeEl.textContent = "00:00";
 
     this.lyrics = [];
@@ -823,22 +838,8 @@ export class VinylPlayerEngine {
       this.lyricFullListEl.innerHTML = `<div class="lyrics-empty">歌词载入中…</div>`;
     }
 
-    const modalOpen = this.modal.classList.contains("is-open");
-    if (autoPlay || modalOpen) {
-      this.pendingTrackHydrate = false;
-      const auraUrl = optimizePicUrl(track.pic, 480);
-      if (this.auraImg && auraUrl) this.auraImg.src = auraUrl;
-      this.audio.src = track.url;
-      this.audio.playbackRate = this.rpm45 ? 1.12 : 1.0;
-      this.audio.load();
-      if (track.lrc) {
-        this.loadLyrics(track.lrc, this.currentIdx);
-      } else {
-        this.renderImmersiveLyrics();
-      }
-    } else {
-      this.pendingTrackHydrate = true;
-    }
+    this.pendingTrackHydrate = true;
+    if (autoPlay || this.modal.classList.contains("is-open")) this.hydratePendingTrack();
 
     this.highlightActiveRow();
     this.updateTonearmAngle(0);
@@ -1039,7 +1040,10 @@ export class VinylPlayerEngine {
     if (!n) return;
     const clamped = Math.max(0, Math.min(1, ratio));
     const played = clamped <= 0.0005 ? 0 : Math.max(1, Math.round(clamped * n));
-    for (let i = 0; i < n; i++) {
+    // A seek can move in either direction. Only the interval between the two heads changes.
+    const previous = this.playedBarCount;
+    this.playedBarCount = played;
+    for (let i = Math.min(previous, played); i < Math.max(previous, played); i++) {
       this.wakeBars[i].classList.toggle("is-played", i < played);
     }
   }
@@ -1084,6 +1088,7 @@ export class VinylPlayerEngine {
     let maxE = 0;
 
     for (let i = 0; i < n; i++) {
+      if (!this.wakeEnergy[i]) continue;
       const e = this.wakeEnergy[i] * decay;
       this.wakeEnergy[i] = e;
       if (e > maxE) maxE = e;
@@ -1118,11 +1123,15 @@ export class VinylPlayerEngine {
       }
 
       if (this.lyrics.length > 0) {
-        let found = -1;
-        for (let i = 0; i < this.lyrics.length; i++) {
-          if (cur >= this.lyrics[i].time) found = i;
-          else break;
+        // parseLrc sorts timestamps. The last matching line wins, including ties and seeks.
+        let lo = 0;
+        let hi = this.lyrics.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1;
+          if (cur >= this.lyrics[mid].time) lo = mid + 1;
+          else hi = mid;
         }
+        const found = lo - 1;
         if (found !== this.activeLyricIdx && found >= 0) {
           this.activeLyricIdx = found;
           if (this.miniSub && this.isPlaying) {
@@ -1259,7 +1268,7 @@ export class VinylPlayerEngine {
       const dur = this.audio.duration;
       if (Number.isFinite(dur) && dur > 0) {
         this.audio.currentTime = ratio * dur;
-        if (this.curTimeEl) this.curTimeEl.textContent = formatTime(ratio * dur);
+        this.showTime(ratio * dur);
         this.progressBar.style.setProperty("--prog", `${(ratio * 100).toFixed(1)}%`);
         this.updateTonearmAngle(ratio);
       }

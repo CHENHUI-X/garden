@@ -167,6 +167,9 @@ function initStudio(): void {
   let vinylInst: VinylPlayerEngine | null = null;
   let vinylPromise: Promise<VinylPlayerEngine | null> | null = null;
 
+  const loadBookModule = () => import("./book-engine");
+  const loadVinylModule = () => import("./vinyl-player");
+
   const ensureBook = (): Promise<BookEngine | null> => {
     if (bookInst) return Promise.resolve(bookInst);
     if (!bookPromise) {
@@ -175,7 +178,7 @@ function initStudio(): void {
         try {
           const [styled, { BookEngine }] = await Promise.all([
             withTimeout(loadModalsCss(), LOAD_TIMEOUT_MS, "modals stylesheet"),
-            withTimeout(import("./book-engine"), LOAD_TIMEOUT_MS, "book engine"),
+            withTimeout(loadBookModule(), LOAD_TIMEOUT_MS, "book engine"),
           ]);
           if (!styled) throw new Error("modals stylesheet unavailable");
           const engine = new BookEngine(bookModal, sound);
@@ -202,7 +205,7 @@ function initStudio(): void {
         try {
           const [styled, { VinylPlayerEngine }] = await Promise.all([
             withTimeout(ensureVinylCss(), LOAD_TIMEOUT_MS, "vinyl stylesheet"),
-            withTimeout(import("./vinyl-player"), LOAD_TIMEOUT_MS, "vinyl engine"),
+            withTimeout(loadVinylModule(), LOAD_TIMEOUT_MS, "vinyl engine"),
           ]);
           if (!styled) throw new Error("vinyl stylesheet unavailable");
           vinylInst = new VinylPlayerEngine(vinylModal, sound);
@@ -766,11 +769,10 @@ function initStudio(): void {
       void ensureVinyl().then((v) => {
         // Fetch may start now; the DOM render waits for the FLIP to finish.
         v?.holdRenderFor(reducedMotion ? 0 : 420);
-        v?.ensureLoaded();
-        v?.syncMiniDockVisibility();
+        v?.ensureLoaded(); // Also hydrates the dock and sizes the spectrum.
       });
     }
-    vinylInst?.syncMiniDockVisibility();
+    if (key !== "vinyl") vinylInst?.syncMiniDockVisibility();
 
     // Let the first frame lay out the sheet once. Don't steal focus from
     // someone who has already tapped a control or tabbed into the dialog.
@@ -1550,21 +1552,21 @@ function initStudio(): void {
       .join("");
 
     searchResults.innerHTML = postCards + murmurCards;
-
-    searchResults.querySelectorAll<HTMLButtonElement>("[data-search-post]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const slug = btn.dataset.searchPost || "";
-        openModal("book", btn, slug);
-      });
-    });
-
-    searchResults.querySelectorAll<HTMLButtonElement>("[data-search-murmur]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        openModal("murmur", btn);
-        locateMurmur(btn.dataset.searchMurmur || "");
-      });
-    });
   };
+
+  // Results are replaced on each query. Keep one handler on their stable parent.
+  searchResults?.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    const card = event.target.closest<HTMLButtonElement>(".search-card");
+    if (!card) return;
+    const { searchPost, searchMurmur } = card.dataset;
+    if (searchPost !== undefined) {
+      openModal("book", card, searchPost);
+    } else if (searchMurmur !== undefined) {
+      openModal("murmur", card);
+      locateMurmur(searchMurmur);
+    }
+  });
 
   function ensureSearchReady(): void {
     if (searchReady) return;
@@ -1659,44 +1661,55 @@ function initStudio(): void {
   }).connection;
   const saveData = Boolean(netConn?.saveData);
 
-  // Prefetch only on real intent (hover, keyboard focus or touch): no idle
-  // downloads of modal CSS or engines on load, so mid-range phones stay quiet
-  // until the visitor shows interest in an artifact.
-  const prefetchModals = () => { void loadModalsCss(); };
-  const onModalsIntent = (e: Event) => {
-    if ((e.target as Element | null)?.closest(".hanger, [data-open-modal]")) prefetchModals();
-  };
-  document.addEventListener("pointerover", onModalsIntent, { passive: true });
-  document.addEventListener("pointerdown", onModalsIntent, { passive: true });
-  document.addEventListener("focusin", onModalsIntent);
+  // Fetch on entry, but keep pagination and player setup off a moving pointer's path.
+  const dwellMs = 140;
+  let warmTimer = 0;
+  let intentId = 0;
+  const onIntent = (event: PointerEvent | FocusEvent) => {
+    if (!(event.target instanceof Element)) return;
+    const trigger = event.target.closest<HTMLElement>(".hanger, [data-open-modal]");
+    if (!trigger) return;
+    const hovering = event.type === "pointerover";
+    if (hovering && event.relatedTarget instanceof Node && trigger.contains(event.relatedTarget)) return;
 
-  const prefetchVinyl = () => { if (!saveData) void ensureVinyl().catch(() => {}); };
-  const onVinylIntent = (e: Event) => {
-    if (
-      (e.target as Element | null)?.closest(
-        '[data-action="vinyl"], [data-open-modal="vinyl"], [data-mini-toggle]'
-      )
-    ) {
-      prefetchVinyl();
-    }
-  };
-  document.addEventListener("pointerover", onVinylIntent, { passive: true });
-  document.addEventListener("pointerdown", onVinylIntent, { passive: true });
-  document.addEventListener("focusin", onVinylIntent);
+    const intent = ++intentId;
+    window.clearTimeout(warmTimer);
+    const styles = loadModalsCss();
+    const key = trigger.dataset.action ?? trigger.dataset.openModal;
+    if (saveData || (key !== "book" && key !== "vinyl")) return;
+    if (key === "book") sound.prepareBook();
+    if (key === "book" ? bookPromise : vinylPromise) return;
 
-  const prefetchBook = () => {
-    if (saveData) return;
-    sound.prepareBook();
-    void ensureBook().catch(() => {});
-  };
-  const onBookIntent = (e: Event) => {
-    if ((e.target as Element | null)?.closest('[data-action="book"], [data-open-modal="book"]')) {
-      prefetchBook();
+    // A press or keyboard focus always bypasses the hover delay. The actual
+    // open action shares these promises and handles retries and error messages.
+    const warmEngine = () => {
+      const engine = key === "book" ? ensureBook() : ensureVinyl();
+      void engine.catch(() => {});
+    };
+    if (!hovering) {
+      warmEngine();
+      return;
     }
+
+    const entered = performance.now();
+    const whenStill = () => {
+      // A slow prefetch can finish after the visitor has entered another control.
+      if (intent !== intentId || document.hidden || !trigger.matches(":hover")) return;
+      if (key === "book" ? bookPromise : vinylPromise) return;
+      const remaining = dwellMs - (performance.now() - Math.max(entered, lastActivityTs));
+      if (remaining > 0) warmTimer = window.setTimeout(whenStill, Math.ceil(remaining));
+      else warmEngine();
+    };
+    const resources = key === "book"
+      ? Promise.all([styles, loadBookModule()])
+      : Promise.all([ensureVinylCss(), loadVinylModule()]);
+    void resources.then(([styled]) => {
+      if (styled) whenStill();
+    }).catch(() => {});
   };
-  document.addEventListener("pointerover", onBookIntent, { passive: true });
-  document.addEventListener("pointerdown", onBookIntent, { passive: true });
-  document.addEventListener("focusin", onBookIntent);
+  document.addEventListener("pointerover", onIntent, { passive: true });
+  document.addEventListener("pointerdown", onIntent, { passive: true });
+  document.addEventListener("focusin", onIntent);
 
   document.dispatchEvent(new Event("studio-ready"));
 }

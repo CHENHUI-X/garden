@@ -310,13 +310,32 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     inst.lastRectAt = now;
   };
 
+  // This canvas owns one program. WebGL keeps uniforms across draws, including
+  // blink-only frames where the gaze, hover and CSS transform stay unchanged.
+  let lastX = Number.NaN;
+  let lastY = Number.NaN;
+  let lastBlink = Number.NaN;
+  let lastHover = Number.NaN;
   const drawFrame = () => {
     if (!inst.ready) return;
-    gl.uniform2f(inst.uGazeLoc, inst.gx, inst.gy);
-    gl.uniform1f(inst.uBlinkLoc, inst.blinkVal);
-    gl.uniform1f(inst.uHoverLoc, inst.hover);
+    const gazeChanged = lastX !== inst.gx || lastY !== inst.gy;
+    const hoverChanged = lastHover !== inst.hover;
+    if (gazeChanged) {
+      gl.uniform2f(inst.uGazeLoc, inst.gx, inst.gy);
+      lastX = inst.gx;
+      lastY = inst.gy;
+    }
+    if (lastBlink !== inst.blinkVal) {
+      gl.uniform1f(inst.uBlinkLoc, inst.blinkVal);
+      lastBlink = inst.blinkVal;
+    }
+    if (hoverChanged) {
+      gl.uniform1f(inst.uHoverLoc, inst.hover);
+      lastHover = inst.hover;
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
+    if (!gazeChanged && !hoverChanged) return;
     const rotY = (inst.gx * inst.tiltDegY).toFixed(2);
     const rotX = (-inst.gy * inst.tiltDegX).toFixed(2);
     const scale = (1.02 + inst.hover * 0.025).toFixed(3);
