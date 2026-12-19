@@ -680,19 +680,40 @@ html.dark .portal-btn {
   touch-action: pinch-zoom;
 }
 
-/* Static resting fallback before physics hydrates so hangers paint immediately on first byte */
-.clothesline-stage:not(.is-positioned) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  align-content: center;
-  gap: clamp(14px, 2.4vw, 34px);
-  padding: 84px 20px 112px;
+/* Static resting fallback when JS is disabled */
+@media (scripting: none) {
+  .clothesline-stage:not(.is-positioned) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    align-content: center;
+    gap: clamp(14px, 2.4vw, 34px);
+    padding: 84px 20px 112px;
+  }
+
+  .clothesline-stage:not(.is-positioned) .hanger {
+    position: relative;
+  }
 }
 
-.clothesline-stage:not(.is-positioned) .hanger {
-  position: relative;
+/* Prevent pre-hydration flat-row flash while keeping hanger dimensions measurable */
+@media (scripting: enabled) {
+  .clothesline-stage:not(.is-positioned) {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .clothesline-stage.is-positioned {
+    opacity: 1;
+    transition: opacity 200ms var(--ease);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clothesline-stage.is-positioned {
+    transition: none;
+  }
 }
 
 /* ============================================================================

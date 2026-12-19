@@ -237,6 +237,17 @@ const searchIndex = {
           } else if (!saved && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
             document.documentElement.classList.add("dark");
           }
+          const isDark = document.documentElement.classList.contains("dark");
+          const isTall = window.matchMedia && window.matchMedia("(max-aspect-ratio: 4/5)").matches;
+          const bgHref = isDark
+            ? (isTall ? "/images/moonlit-tall.webp" : "/images/moonlit.webp")
+            : (isTall ? "/images/window-tall.webp" : "/images/window.webp");
+          const link = document.createElement("link");
+          link.rel = "preload";
+          link.as = "image";
+          link.href = bgHref;
+          link.setAttribute("fetchpriority", "high");
+          document.head.appendChild(link);
         } catch (e) {}
       })();
     </script>
