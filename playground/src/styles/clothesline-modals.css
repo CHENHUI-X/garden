@@ -393,7 +393,6 @@ html.dark .dossier-back {
   font-size: 17px;
   line-height: 1.9;
   color: var(--ink-soft);
-  max-width: 56ch;
 }
 
 .about-story-cards {
