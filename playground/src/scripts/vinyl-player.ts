@@ -1,6 +1,6 @@
 /**
  * Hi-Fi Collector's Edition Analog Vinyl Turntable & NetEase Playlist Engine.
- * - Cardboard LP sleeve slide-out vinyl + progressive tonearm groove tracking.
+ * - Flywheel inertia and a pivoted tonearm that follows the playing groove.
  * - Living Apple-Music-style ambient album-cover backdrop aura.
  * - Dual warm-amber Analog VU Meter needles + 28-bar Harmonic Canvas Spectrum
  *   (zero-CORS multi-harmonic physics oscillator, automatically pauses when modal closed).
@@ -159,13 +159,13 @@ export class VinylPlayerEngine {
   private lastMeterTs = -1;
   private platterAngle = 0;
   private platterVel = 0;
-  private vinylDiscEl: HTMLElement | null = null;
+  private vinylLabelEl: HTMLElement | null = null;
   private lyricRowEls: HTMLElement[] = [];
   private activeTrackRow: Element | null = null;
   private activeLyricRowEl: HTMLElement | null = null;
   private vuNeedleL: HTMLElement | null = null;
   private vuNeedleR: HTMLElement | null = null;
-  private tonearmEl: HTMLElement | null = null;
+  private tonearmEl: SVGGElement | null = null;
 
   private static readonly FALLBACK_COVER =
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'%3E%3Crect width='80' height='80' fill='%23201d1a'/%3E%3Ccircle cx='40' cy='40' r='30' fill='%23141312' stroke='%23332e29' stroke-width='2'/%3E%3Ccircle cx='40' cy='40' r='12' fill='%23c84b31'/%3E%3Ccircle cx='40' cy='40' r='3' fill='%23f5f3ee'/%3E%3C/svg%3E";
@@ -261,10 +261,18 @@ export class VinylPlayerEngine {
     this.miniPlayBtn = document.querySelector<HTMLButtonElement>("[data-mini-toggle]");
 
     this.platter = modal.querySelector<HTMLElement>("[data-vinyl-deck]");
-    this.vinylDiscEl = modal.querySelector<HTMLElement>(".vinyl-disc");
+    this.vinylLabelEl = modal.querySelector<HTMLElement>(".vinyl-label");
     this.coverImgs = Array.from(modal.querySelectorAll<HTMLImageElement>("[data-vinyl-cover]"));
     this.auraImg = modal.querySelector<HTMLImageElement>("[data-vinyl-aura]");
-    this.tonearmEl = modal.querySelector<HTMLElement>(".vinyl-tonearm");
+    for (const image of [...this.coverImgs, this.auraImg]) {
+      if (!image) continue;
+      const fallback = image.src;
+      image.dataset.sleeve = fallback;
+      image.addEventListener("error", () => {
+        if (image.src !== fallback) image.src = fallback;
+      });
+    }
+    this.tonearmEl = modal.querySelector<SVGGElement>(".vinyl-tonearm");
     this.vuNeedleL = modal.querySelector<HTMLElement>("[data-vu-left]");
     this.vuNeedleR = modal.querySelector<HTMLElement>("[data-vu-right]");
     this.eqCanvas = modal.querySelector<HTMLCanvasElement>("#vinyl-eq-canvas");
@@ -332,7 +340,7 @@ export class VinylPlayerEngine {
     const track = this.tracks[this.currentIdx];
     if (!track) return;
     const auraUrl = optimizePicUrl(track.pic, 480);
-    if (this.auraImg && auraUrl) this.auraImg.src = auraUrl;
+    if (this.auraImg) this.auraImg.src = auraUrl || this.auraImg.dataset.sleeve!;
     this.audio.src = track.url;
     this.audio.playbackRate = this.rpm45 ? 1.12 : 1.0;
     this.audio.load();
@@ -415,14 +423,15 @@ export class VinylPlayerEngine {
       const volScale = 0.35 + this.audio.volume * 0.65;
 
       // 0. Smooth motor-torque angular velocity for the 12-inch vinyl platter (no 45 RPM jump)
-      const targetVel = this.isPlaying ? (this.rpm45 ? 42.35 : 25.71) : 0;
+      // Degrees per second. Keep the existing 45 mode audio behavior independent of the motor.
+      const targetVel = this.isPlaying ? (this.rpm45 ? 270 : 200) : 0;
       const velEase = 1 - Math.exp((this.isPlaying ? -5.8 : -2.4) * frameDt);
       this.platterVel += (targetVel - this.platterVel) * velEase;
       if (!this.isPlaying && this.platterVel < 0.08) this.platterVel = 0;
       if (this.platterVel > 0) {
         this.platterAngle = (this.platterAngle + this.platterVel * frameDt) % 360;
-        if (this.vinylDiscEl) {
-          this.vinylDiscEl.style.transform = `rotate(${this.platterAngle.toFixed(2)}deg)`;
+        if (this.vinylLabelEl) {
+          this.vinylLabelEl.style.transform = `rotate(${this.platterAngle.toFixed(2)}deg)`;
         }
       }
 
@@ -536,6 +545,7 @@ export class VinylPlayerEngine {
     this.thumbObserver?.disconnect();
     this.thumbQueue = [];
     const run = async () => {
+      if (this.trackCountEl) this.trackCountEl.textContent = "载入中…";
       if (this.playlistLinkEl) {
         this.playlistLinkEl.href = `https://music.163.com/#/playlist?id=${encodeURIComponent(id)}`;
       }
@@ -630,6 +640,7 @@ export class VinylPlayerEngine {
         return;
       }
 
+      if (this.trackCountEl) this.trackCountEl.textContent = "暂未载入";
       if (this.trackListEl) {
         this.trackListEl.innerHTML = `
           <div class="vinyl-empty">
@@ -819,10 +830,8 @@ export class VinylPlayerEngine {
 
     if (this.trackTitleEl) this.trackTitleEl.textContent = track.name;
     if (this.trackArtistEl) this.trackArtistEl.textContent = track.artist;
-    if (track.pic) {
-      const coverUrl = optimizePicUrl(track.pic, 480);
-      this.coverImgs.forEach((img) => (img.src = coverUrl));
-    }
+    const coverUrl = optimizePicUrl(track.pic, 480);
+    for (const img of this.coverImgs) img.src = coverUrl || img.dataset.sleeve!;
     if (this.miniTitle) this.miniTitle.textContent = track.name;
     if (this.miniSub) this.miniSub.textContent = track.artist;
     if (this.progressBar) {
@@ -884,7 +893,9 @@ export class VinylPlayerEngine {
       return;
     }
     const clamped = Math.max(0, Math.min(1, progress01));
-    const deg = 14 + clamped * 13; // 14deg outer edge -> 27deg inner label
+    // Turntable viewBox: spindle (153,145), pivot (338,74), parked stylus (330,240).
+    // These endpoints put the stylus at radius 114 and 52, outside the label (42).
+    const deg = 31.15 + clamped * (53.27 - 31.15);
     this.tonearmEl.style.setProperty("--arm-angle", `${deg.toFixed(2)}deg`);
   }
 
@@ -1226,7 +1237,9 @@ export class VinylPlayerEngine {
     });
 
     this.playBtn?.addEventListener("click", () => this.togglePlay());
-    this.modal.querySelector("[data-vinyl-disc-btn]")?.addEventListener("click", () => this.togglePlay());
+    this.modal.querySelectorAll("[data-vinyl-disc-btn]").forEach((button) => {
+      button.addEventListener("click", () => this.togglePlay());
+    });
     this.modal.querySelector("[data-vinyl-prev]")?.addEventListener("click", () => {
       this.sound.clipClick();
       this.prev();

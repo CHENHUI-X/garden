@@ -3,13 +3,12 @@
    Features:
    - Living Apple-Music-style album-cover ambient aura backdrop
    - Brushed walnut & brass console plinth with hardware RPM & Crackle switches
-   - Cardboard LP record sleeve + slide-out 12-inch iridescent grooved vinyl
+   - Fully exposed platter, machined rim and fixed room reflections
    - Progressive tracking brushed-brass tonearm
    - Dual illuminated warm-amber Analog VU Meters + 28-bar Harmonic Spectrum
    - Dual-view Tracklist <-> Immersive Apple-Music scrolling synced lyrics
    - Upgraded Walnut-and-Brass Corner Vintage Mini Turntable
    ============================================================================ */
-
 
 @keyframes haloBreath {
   0%,
@@ -22,7 +21,6 @@
     transform: scale(1.03);
   }
 }
-
 
 /* ============================================================================
    Modal Shell & Living Album-Cover Ambient Aura
@@ -251,324 +249,290 @@ html.dark .vinyl-deck-card {
   box-shadow: 0 0 12px rgba(200, 75, 49, 0.38);
 }
 
-/* ============================================================================
-   Cardboard LP Sleeve + Slide-Out 12-Inch Grooved Vinyl + Brass Tonearm
-   ============================================================================ */
-
+/* Static walnut cabinet. The platter and pivot share one uniformly scaled viewBox. */
 .lp-stage {
   position: relative;
-  width: 100%;
-  height: 234px;
-  margin: 4px auto 16px;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  padding-left: 16px;
+  isolation: isolate;
+  margin: 0 auto 12px;
+  padding: 7px 10px 9px;
+  border-radius: 8px;
+  background:
+    linear-gradient(115deg, #ffdeae29, transparent 42%, #170c0647),
+    repeating-linear-gradient(2deg, #32160033 0 1px, transparent 2px 6px),
+    repeating-linear-gradient(-2deg, #59301b 0, #794221 5px, #60321f 9px, #884d28 16px, #542c17 23px);
+  box-shadow:
+    0 2px 0 #382114,
+    0 5px 10px #1a100b33,
+    inset 0 1px 1px #ffdabf77,
+    inset 0 -2px 1px #1e1109a1;
 }
-
+.lp-stage:before {
+  content: "";
+  position: absolute;
+  inset: 7px 10px 9px;
+  border-radius: 4px;
+  background:
+    linear-gradient(140deg, #ffffff18, transparent 48%, #0005),
+    repeating-linear-gradient(0deg, #ffffff05 0 1px, #1616160a 1px 2px), #303132;
+  box-shadow:
+    0 -1px 1px #000,
+    0 1px 0 #fff4,
+    inset 0 1px 0 #ffffff38,
+    inset 0 -1px 1px #000;
+  z-index: -1;
+}
+.lp-chassis {
+  position: relative;
+  width: min(100%, max(245px, calc(47svh - 24px)));
+  margin: auto;
+  aspect-ratio: 400 / 290;
+}
 .lp-interactive {
-  position: relative;
-  width: 214px;
-  height: 214px;
-  display: block;
-  transition: transform var(--press-release, 380ms cubic-bezier(.23, .86, .32, 1.16));
-}
-
-.lp-interactive:is(:active, [data-press]) {
-  transform: scale(0.985);
-  transition-duration: 105ms;
-}
-
-/* Square laminated cardboard LP album sleeve */
-.lp-sleeve {
-  position: relative;
-  z-index: 4;
-  width: 100%;
-  height: 100%;
-  display: block;
-  border-radius: 5px;
-  overflow: hidden;
-  background: #1f1c19;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow:
-    12px 18px 34px -12px rgba(14, 10, 6, 0.48),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  transition: transform 0.65s var(--ease-expo);
-}
-
-.lp-sleeve img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-/* Authentic left spine fold crease */
-.lp-sleeve-crease {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 14px;
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.18) 0%,
-    rgba(0, 0, 0, 0.28) 38%,
-    rgba(255, 255, 255, 0.14) 56%,
-    transparent 100%
+  left: 5%;
+  top: 50%;
+  translate: 0 -50%;
+  width: 66.5%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: block;
+  padding: 0;
+  background: conic-gradient(
+    from 40deg,
+    #514b40,
+    #eee7d8 13%,
+    #776f64 21%,
+    #38332d 31%,
+    #c8c4b9 49%,
+    #736e62 60%,
+    #fffdf1 72%,
+    #c2b6a3 78%,
+    #5e5a55 94%,
+    #514b40
   );
-  pointer-events: none;
-}
-
-/* Subtle laminated glossy sleeve sheen */
-.lp-sleeve-sheen {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(125deg, rgba(255, 255, 255, 0.22) 0%, transparent 42%, rgba(0, 0, 0, 0.14) 100%);
-  pointer-events: none;
-}
-
-.lp-sleeve-sticker {
-  position: absolute;
-  bottom: 10px;
-  left: 10px;
-  padding: 3px 7px;
-  border-radius: 2px;
-  background: rgba(20, 18, 16, 0.72);
-  color: #f2e4ca;
-  border: 1px solid rgba(242, 228, 202, 0.35);
-  font-size: 8.5px;
-  letter-spacing: 0.14em;
-}
-
-/* Slide-Out 12-Inch Grooved Vinyl Record */
-.lp-vinyl-carrier {
-  position: absolute;
-  top: 7px;
-  left: 7px;
-  width: 200px;
-  height: 200px;
-  z-index: 2;
-  display: block;
-  transform: translate3d(38%, 0, 0);
-  transition: transform 0.82s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .lp-interactive:hover .lp-vinyl-carrier {
-    transform: translate3d(46%, 0, 0);
-  }
-}
-
-.vinyl-deck-card.is-playing .lp-vinyl-carrier {
-  transform: translate3d(62%, 0, 0);
-}
-
-.vinyl-deck-card.is-playing .lp-sleeve {
-  transform: translate3d(-6px, 0, 0) scale(0.985);
-}
-
-/* Warm breathing harmonic halo behind spinning vinyl */
-.vinyl-glow-halo {
-  position: absolute;
-  inset: -10px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(200, 75, 49, 0.32) 32%, rgba(232, 186, 114, 0.16) 58%, transparent 74%);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.6s var(--ease);
-}
-
-.vinyl-deck-card.is-playing .vinyl-glow-halo {
-  opacity: 1;
-  animation: haloBreath 2.6s ease-in-out infinite;
-}
-
-.vinyl-disc {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  background: #121110;
-  border: 2px solid #090808;
   box-shadow:
-    0 0 0 3px rgba(196, 178, 148, 0.28),
-    0 14px 32px -8px rgba(10, 8, 6, 0.58);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  will-change: transform;
+    0 0 0 1px #0d0e0d,
+    0 3px 0 #171615,
+    0 6px 8px #000b,
+    0 1px 15px #0007,
+    inset 0 0 0 1px #fff6;
 }
-
+.lp-interactive:before,
+.lp-interactive:after,
+.vinyl-disc,
+.vinyl-specular,
+.vinyl-label,
+.vinyl-spindle,
 .vinyl-grooves {
   position: absolute;
-  inset: 4px;
-  border-radius: 50%;
-  background: repeating-radial-gradient(
-    circle at center,
-    #141312 0px,
-    #141312 1.8px,
-    #252320 2.4px,
-    #141312 3.2px
-  );
-  opacity: 0.94;
-}
-
-/* Subtle iridescent gold/vermilion vinyl lacquer gleam (stationary light cone over spinning grooves) */
-.vinyl-iridescence {
-  position: absolute;
-  inset: 5px;
-  border-radius: 50%;
-  background: conic-gradient(
-    from 12deg,
-    transparent 0deg,
-    rgba(235, 200, 140, 0.16) 24deg,
-    rgba(200, 75, 49, 0.13) 44deg,
-    transparent 74deg,
-    transparent 185deg,
-    rgba(130, 172, 235, 0.13) 210deg,
-    rgba(235, 200, 140, 0.14) 232deg,
-    transparent 262deg
-  );
-  -webkit-mask-image: radial-gradient(circle, transparent 41%, #000 43%);
-  mask-image: radial-gradient(circle, transparent 41%, #000 43%);
-  pointer-events: none;
-  z-index: 3;
-}
-
-.vinyl-specular {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  pointer-events: none;
-  background: conic-gradient(
-    from 34deg,
-    transparent 0deg,
-    rgba(255, 248, 235, 0.22) 22deg,
-    transparent 48deg,
-    transparent 180deg,
-    rgba(255, 248, 235, 0.15) 204deg,
-    transparent 234deg
-  );
-}
-
-.vinyl-label {
-  position: relative;
-  z-index: 3;
-  width: 40%;
-  height: 40%;
-  border-radius: 50%;
-  overflow: hidden;
-  border: 3px solid #2b2620;
-  box-shadow: 0 0 0 1px rgba(235, 217, 189, 0.35);
-  background: #221f1b;
   display: block;
+  border-radius: 50%;
+  pointer-events: none;
 }
-
-.vinyl-label img {
+.lp-interactive:before {
+  content: "";
+  inset: 1.05%;
+  background: repeating-conic-gradient(#080909 0deg 1.1deg, #ffffff8a 1.2deg 1.65deg, #353534c9 1.72deg 2deg);
+  box-shadow: inset 0 0 0 1px #191818;
+}
+.lp-interactive:after {
+  content: "";
+  inset: 2.5%;
+  border: 1px solid #efe9dbba;
+  box-shadow: 0 0 0 1px #111;
+}
+.lp-interactive:focus-visible {
+  outline: 2px solid #ffce76;
+  outline-offset: 4px;
+}
+.vinyl-disc {
+  inset: 4.14%;
+  background: radial-gradient(
+    closest-side,
+    #121314 39%,
+    #060708 40%,
+    #282727 41%,
+    #101011 42%,
+    #1e1d1d 91%,
+    #020303 99%
+  );
+  box-shadow:
+    0 0 0 2px #0c0d0e,
+    0 1px 3px 3px #0009,
+    inset 0 0 0 1px #3f3e3b;
+}
+.vinyl-grooves {
+  inset: 1.2%;
+  background:
+    radial-gradient(
+      closest-side,
+      transparent 42%,
+      #050506 43%,
+      #4d4b49 43.6%,
+      transparent 44%,
+      transparent 54%,
+      #060607 54.4% 55%,
+      #66615c 55.3%,
+      transparent 55.9% 68%,
+      #030404 68.5% 69%,
+      #6d6762 69.4%,
+      transparent 70% 80%,
+      #0e0c0b 80.7% 81.6%,
+      transparent 82.2% 92%,
+      #080907 92.5% 93.2%,
+      transparent 94%
+    ),
+    repeating-radial-gradient(closest-side, #101112 0 0.38px, #2b2b2b 1.28px, #101112 2.65px);
+}
+.vinyl-label {
+  inset: 32.7%;
+  overflow: hidden;
+  background: #aa633b;
+  box-shadow:
+    0 0 0 1px #090a0a,
+    0 0 0 2px #383837,
+    0 0 0 4px #101010,
+    0 0 0 5px #3e3d3c;
+}
+.vinyl-label img,
+.deck-art img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
   display: block;
+  object-fit: cover;
 }
-
+.vinyl-label:after {
+  content: "";
+  position: absolute;
+  inset: 4%;
+  border: 1px solid #fff8df6b;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #0002;
+}
 .vinyl-spindle {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 11px;
-  height: 11px;
-  margin: -5.5px 0 0 -5.5px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #f5ebd6, #8f7753 75%);
-  border: 1.5px solid #1b1815;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  inset: 48%;
+  background: radial-gradient(circle at 32% 23%, #fff, #ccc1af 31%, #544e48 68%, #d7d3c8);
+  box-shadow:
+    0 1px 2px 1px #000b,
+    0 0 0 3px #13120f77;
 }
-
-/* Articulated Brushed-Brass Tonearm (tracks progressively inward!) */
-.vinyl-tonearm {
+/* A light in the room doesn't rotate with the LP. */
+.vinyl-specular {
+  inset: 4.14%;
+  background: conic-gradient(
+    from -6deg,
+    #05060942,
+    transparent 16deg,
+    #a4bbdf26 29deg,
+    #fafbff6b 40deg,
+    #c5deff24 52deg,
+    transparent 64deg,
+    #0005 95deg,
+    #fff1 127deg,
+    #0004 155deg,
+    transparent 195deg,
+    #d4c4af17 207deg,
+    #fff2d256 221deg,
+    #eed2b424 234deg,
+    transparent 246deg,
+    #0005 264deg,
+    transparent 292deg,
+    #f1eaff1f 318deg,
+    transparent 346deg,
+    #05060942
+  );
+  mask-image: radial-gradient(closest-side, transparent 34%, #0009 35%, black 44%);
+  transition: opacity 0.2s;
+}
+.lp-interactive:is(:active, [data-press]) .vinyl-specular {
+  opacity: 0.5;
+}
+.deck-parts {
   position: absolute;
-  top: 4px;
-  right: 8px;
-  width: 46px;
-  height: 176px;
-  transform-origin: 23px 28px;
-  transform: rotate(-14deg);
-  transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
   pointer-events: none;
-  z-index: 6;
+  overflow: visible;
 }
-
-.vinyl-deck-card.is-playing .vinyl-tonearm {
-  transform: rotate(var(--arm-angle, 19deg));
+.vinyl-tonearm {
+  transform-origin: 84.5% 25.51724%;
+  transform-box: view-box;
+  transition: transform 0.72s 0.12s cubic-bezier(0.4, 0, 0.18, 1);
 }
-
-.arm-gimbal {
-  position: relative;
-  width: 38px;
-  height: 38px;
-  margin: 12px auto 0;
+.is-playing .vinyl-tonearm {
+  transform: rotate(var(--arm-angle, 31.15deg));
+  transition-delay: 0s;
+}
+.arm-lift {
+  filter: drop-shadow(2px 4px 2.1px #000a);
+  transform: translateY(-1px);
+  transition:
+    transform 0.16s,
+    filter 0.16s;
+}
+.is-playing .arm-lift {
+  transform: translateY(0);
+  filter: drop-shadow(1px 1.5px 1.2px #000a);
+  transition-delay: 0.64s;
+}
+.plinth-lamp {
+  position: absolute;
+  bottom: 9%;
+  left: 5%;
+  width: 2.1%;
+  aspect-ratio: 1;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #ece0c8, #9b8361 70%, #5b4a35);
-  border: 1px solid rgba(22, 18, 12, 0.35);
-  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28);
+  background: radial-gradient(circle at 35% 25%, #e6bc91, #863a1e 50%, #38150a);
+  box-shadow:
+    0 0 0 1px #0c0c0c,
+    0 0 0 2px #a59a87;
+  transition: box-shadow 0.4s;
+}
+.is-playing .plinth-lamp {
+  background: #ffe1a2;
+  box-shadow:
+    0 0 0 1px #7a4a1a,
+    0 0 4px 1px #ffab51,
+    0 0 13px 3px #ed852a9c;
+}
+.deck-track {
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 14px;
+  text-align: left;
 }
-
-.arm-counterweight {
-  position: absolute;
-  top: -11px;
-  left: 50%;
-  width: 14px;
-  height: 10px;
-  margin-left: -7px;
-  border-radius: 2.5px;
-  background: linear-gradient(90deg, #5d4f3d, #d8c6a6 48%, #4d4031);
-  border: 1px solid rgba(22, 18, 12, 0.45);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.28);
+.deck-track > div {
+  min-width: 0;
 }
-
-.arm-gimbal-cap {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: #23201c;
-  border: 1.5px solid #e4d4b7;
-}
-
-.arm-shaft {
-  position: relative;
-  width: 4.5px;
-  height: 110px;
-  margin: -5px auto 0;
+.deck-art {
+  display: block;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  box-shadow: 0 1px 3px #0004;
+  overflow: hidden;
   border-radius: 3px;
-  background: linear-gradient(90deg, #8b7658, #eee1c9 48%, #7c674a);
-  box-shadow: 3px 6px 10px rgba(0, 0, 0, 0.25);
 }
-
-.arm-headshell {
-  position: absolute;
-  bottom: -16px;
-  left: -8px;
-  width: 17px;
-  height: 26px;
-  border-radius: 3px 3px 5px 5px;
-  background: linear-gradient(160deg, var(--accent), #8e2a17);
-  transform: rotate(22deg);
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+@media (max-width: 767px) {
+  .lp-stage {
+    padding-inline: 7px;
+  }
+  .lp-stage:before {
+    inset-inline: 7px;
+  }
+  .deck-art {
+    width: 42px;
+    height: 42px;
+  }
 }
-
-.arm-stylus {
-  position: absolute;
-  bottom: 4px;
-  left: 50%;
-  width: 5px;
-  height: 5px;
-  margin-left: -2.5px;
-  border-radius: 50%;
-  background: #f5ebd6;
+@media (prefers-reduced-motion: reduce) {
+  .vinyl-tonearm,
+  .arm-lift,
+  .is-playing .arm-lift {
+    transition: none;
+  }
 }
 
 /* ============================================================================
@@ -984,9 +948,17 @@ html.dark .lyric-next {
   width: 50px;
   height: 50px;
   border-radius: 50%;
-  object-fit: cover;
+  overflow: hidden;
   border: 2px solid var(--accent-soft);
   flex-shrink: 0;
+}
+
+.netease-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  scale: 1.32;
 }
 
 .netease-badge-row {
@@ -1444,46 +1416,6 @@ html.dark .lyric-next {
     padding: 8px;
   }
 
-  .lp-stage {
-    height: 172px;
-    padding-left: 6px;
-    margin-bottom: 10px;
-  }
-
-  .lp-interactive {
-    width: 158px;
-    height: 158px;
-  }
-
-  .lp-vinyl-carrier {
-    top: 5px;
-    left: 5px;
-    width: 148px;
-    height: 148px;
-    transform: translate3d(34%, 0, 0);
-  }
-
-  .vinyl-deck-card.is-playing .lp-vinyl-carrier {
-    transform: translate3d(54%, 0, 0);
-  }
-
-  .vinyl-tonearm {
-    height: 140px;
-    right: 2px;
-    top: 2px;
-    transform-origin: 23px 23px;
-  }
-
-  .arm-gimbal {
-    width: 32px;
-    height: 32px;
-    margin-top: 8px;
-  }
-
-  .arm-shaft {
-    height: 82px;
-  }
-
   .hifi-meter-bay {
     grid-template-columns: 78px minmax(0, 1fr) 78px;
     gap: 8px;
@@ -1530,7 +1462,6 @@ html.dark .lyric-next {
     height: 320px;
   }
 
-
   .deck-vol-wrap {
     display: none;
   }
@@ -1541,22 +1472,6 @@ html.dark .lyric-next {
 
   .deck-main-transport {
     justify-self: end;
-  }
-}
-
-@media (max-width: 375px) {
-  .lp-stage {
-    height: 170px;
-  }
-
-  .lp-interactive {
-    width: 150px;
-    height: 150px;
-  }
-
-  .lp-vinyl-carrier {
-    width: 140px;
-    height: 140px;
   }
 }
 
@@ -1630,8 +1545,6 @@ html.dark .hw-chip[aria-pressed="true"],
   outline-offset: 2px;
 }
 
-
-
 /* ============================================================================
    2026-12 coarse-pointer targets and short-viewport fit.
    Design unchanged on tall desktop viewports; only spacing/scale compresses.
@@ -1686,54 +1599,6 @@ html.dark .hw-chip[aria-pressed="true"],
 
   .deck-top-meta {
     margin-bottom: 8px;
-  }
-
-  .lp-stage {
-    height: 176px;
-    margin: 2px auto 8px;
-    padding-left: 12px;
-  }
-
-  .lp-interactive {
-    width: 156px;
-    height: 156px;
-  }
-
-  .lp-vinyl-carrier {
-    top: 5px;
-    left: 5px;
-    width: 146px;
-    height: 146px;
-  }
-
-  .vinyl-tonearm {
-    top: 4px;
-    right: 6px;
-    width: 32px;
-    height: 118px;
-    transform-origin: 16px 16px;
-  }
-
-  .arm-gimbal {
-    width: 28px;
-    height: 28px;
-  }
-
-  .arm-gimbal-cap {
-    width: 10px;
-    height: 10px;
-  }
-
-  .arm-shaft {
-    height: 74px;
-    margin-top: -4px;
-  }
-
-  .arm-headshell {
-    bottom: -12px;
-    left: -6px;
-    width: 13px;
-    height: 20px;
   }
 
   .hifi-meter-bay {
@@ -1795,48 +1660,6 @@ html.dark .hw-chip[aria-pressed="true"],
     margin-bottom: 4px;
   }
 
-  .lp-stage {
-    height: 146px;
-    margin-bottom: 4px;
-  }
-
-  .lp-interactive {
-    width: 128px;
-    height: 128px;
-  }
-
-  .lp-vinyl-carrier {
-    top: 4px;
-    left: 4px;
-    width: 120px;
-    height: 120px;
-  }
-
-  .vinyl-tonearm {
-    top: 3px;
-    right: 4px;
-    width: 28px;
-    height: 96px;
-    transform-origin: 14px 14px;
-  }
-
-  .arm-gimbal {
-    width: 24px;
-    height: 24px;
-  }
-
-  .arm-shaft {
-    height: 60px;
-    margin-top: -3px;
-  }
-
-  .arm-headshell {
-    bottom: -10px;
-    left: -5px;
-    width: 11px;
-    height: 16px;
-  }
-
   .deck-now {
     margin-bottom: 4px;
   }
@@ -1867,47 +1690,6 @@ html.dark .hw-chip[aria-pressed="true"],
   .hifi-meter-bay {
     display: none;
   }
-
-  .lp-stage {
-    height: 118px;
-  }
-
-  .lp-interactive {
-    width: 108px;
-    height: 108px;
-  }
-
-  .lp-vinyl-carrier {
-    top: 3px;
-    left: 3px;
-    width: 102px;
-    height: 102px;
-  }
-
-  .vinyl-tonearm {
-    height: 84px;
-    width: 24px;
-    transform-origin: 12px 12px;
-  }
-
-  .arm-gimbal {
-    width: 20px;
-    height: 20px;
-  }
-
-  .arm-gimbal-cap {
-    width: 8px;
-    height: 8px;
-  }
-
-  .arm-shaft {
-    height: 50px;
-  }
-
-  .arm-headshell {
-    width: 10px;
-    height: 14px;
-  }
 }
 
 @media (min-width: 768px) and (max-width: 960px) and (max-height: 680px) {
@@ -1921,5 +1703,22 @@ html.dark .hw-chip[aria-pressed="true"],
   .tracklist-scroll,
   .lyrics-stage {
     height: 240px;
+  }
+}
+
+@media (max-width: 375px) {
+  .deck-led-wrap {
+    font-size: 9px;
+    letter-spacing: 0;
+  }
+
+  .deck-top-meta,
+  .deck-hw-switches {
+    gap: 4px;
+  }
+
+  .hw-chip {
+    padding-inline: 6px;
+    letter-spacing: 0.02em;
   }
 }

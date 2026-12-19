@@ -1,7 +1,7 @@
 ---
 import { getImage } from "astro:assets";
 import { getCollection } from "astro:content";
-import avatarImg from "../assets/avatar.png";
+import avatarImg from "../assets/portrait.jpg";
 import font400Url from "../assets/fonts/lxgw-975-yuan-400.woff2?url";
 import font700Url from "../assets/fonts/lxgw-975-yuan-700.woff2?url";
 import vinylSleeveImg from "../assets/vinyl-sleeve-cover.jpg";
@@ -13,7 +13,7 @@ import StudioModals from "../components/studio/StudioModals.astro";
 import VinylPlayerModal from "../components/studio/VinylPlayerModal.astro";
 
 const [avatarWebp, vinylSleeveWebp, vinylLabelWebp] = await Promise.all([
-  getImage({ src: avatarImg, width: 480, format: "webp", quality: 86 }),
+  getImage({ src: avatarImg, width: 640, format: "webp", quality: 86 }),
   getImage({ src: vinylSleeveImg, width: 360, format: "webp", quality: 84 }),
   getImage({ src: vinylSleeveImg, width: 128, format: "webp", quality: 82 }),
 ]);
@@ -426,7 +426,7 @@ const searchIndex = {
                 <img src={avatarWebp.src} alt="CHENHUI 的头像拍立得" width="240" height="240" fetchpriority="high" decoding="async" draggable="false" />
                 <canvas
                   class="gaze-avatar-canvas"
-                  data-gaze-mask="/images/avatar-rig-mask.webp"
+                  data-gaze-portrait
                   data-gaze-dynamic="true"
                   data-gaze-warmth="true"
                   aria-hidden="true"
@@ -715,7 +715,7 @@ const searchIndex = {
       friends={friends}
       daysOnline={daysOnline}
     />
-    <VinylPlayerModal avatarSrc={avatarWebp.src} />
+    <VinylPlayerModal avatarSrc={avatarWebp.src} coverSrc={vinylSleeveWebp.src} />
 
   </body>
 </html>

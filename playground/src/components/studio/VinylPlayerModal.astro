@@ -1,11 +1,14 @@
 ---
 import { MUSIC_CONFIG } from "../../config/music";
 
+import Turntable from "./Turntable.astro";
+
 interface Props {
+  coverSrc: string;
   avatarSrc: string;
 }
 
-const { avatarSrc } = Astro.props;
+const { avatarSrc, coverSrc } = Astro.props;
 const defaultPlaylistUrl = `https://music.163.com/#/playlist?id=${MUSIC_CONFIG.playlistId}`;
 ---
 
@@ -22,7 +25,7 @@ const defaultPlaylistUrl = `https://music.163.com/#/playlist?id=${MUSIC_CONFIG.p
 >
   <!-- Living Album-Cover Ambient Aura Backdrop (Apple Music inspired) -->
   <div class="vinyl-aura-bg" aria-hidden="true">
-    <img data-vinyl-aura src={avatarSrc} alt="" width="240" height="240" loading="lazy" decoding="async" />
+    <img data-vinyl-aura src={coverSrc} alt="" width="240" height="240" loading="lazy" decoding="async" />
     <div class="vinyl-aura-veil"></div>
   </div>
 
@@ -85,50 +88,7 @@ const defaultPlaylistUrl = `https://music.163.com/#/playlist?id=${MUSIC_CONFIG.p
             </div>
           </div>
 
-          <!-- LP Cardboard Sleeve + Slide-Out 12-Inch Grooved Vinyl + Brass Tonearm -->
-          <div class="lp-stage">
-            <button
-              type="button"
-              class="lp-interactive"
-              data-vinyl-disc-btn
-              aria-label="点击黑胶封套或唱片切换播放/暂停"
-            >
-              <!-- Slide-Out 12-inch Grooved Vinyl Record -->
-              <span class="lp-vinyl-carrier">
-                <span class="vinyl-glow-halo" aria-hidden="true"></span>
-                <span class="vinyl-disc">
-                  <span class="vinyl-grooves" aria-hidden="true"></span>
-                  <span class="vinyl-label">
-                    <img data-vinyl-cover src={avatarSrc} alt="当前曲目唱片标" width="120" height="120" loading="lazy" decoding="async" />
-                    <span class="vinyl-spindle" aria-hidden="true"></span>
-                  </span>
-                </span>
-                <span class="vinyl-iridescence" aria-hidden="true"></span>
-                <span class="vinyl-specular" aria-hidden="true"></span>
-              </span>
-
-              <!-- Square Laminated Cardboard Album Sleeve -->
-              <span class="lp-sleeve">
-                <img data-vinyl-cover src={avatarSrc} alt="当前专辑封面" width="240" height="240" loading="lazy" decoding="async" />
-                <span class="lp-sleeve-crease" aria-hidden="true"></span>
-                <span class="lp-sleeve-sheen" aria-hidden="true"></span>
-                <span class="lp-sleeve-sticker lbl" aria-hidden="true">LP · 180G</span>
-              </span>
-            </button>
-
-            <!-- Articulated Brushed-Brass Tonearm (tracks progressively across grooves!) -->
-            <div class="vinyl-tonearm" aria-hidden="true">
-              <div class="arm-gimbal">
-                <span class="arm-counterweight"></span>
-                <span class="arm-gimbal-cap"></span>
-              </div>
-              <div class="arm-shaft">
-                <div class="arm-headshell">
-                  <span class="arm-stylus"></span>
-                </div>
-              </div>
-            </div>
-          </div>
+          <Turntable coverSrc={coverSrc} />
 
           <!-- Dual Warm-Amber Analog VU Meters + Harmonic Spectrum Canvas -->
           <div class="hifi-meter-bay" aria-hidden="true">
@@ -165,8 +125,15 @@ const defaultPlaylistUrl = `https://music.163.com/#/playlist?id=${MUSIC_CONFIG.p
 
           <!-- Active Track Meta & Mini 2-Line Lyric Preview -->
           <div class="deck-now">
-            <h2 class="deck-track-title" data-vinyl-title>未播放</h2>
-            <p class="deck-track-artist" data-vinyl-artist>点击播放</p>
+            <div class="deck-track">
+              <button type="button" class="deck-art" data-vinyl-disc-btn aria-label="点击封套播放或暂停">
+                <img data-vinyl-cover src={coverSrc} alt="" width="52" height="52" decoding="async" />
+              </button>
+              <div>
+                <h2 class="deck-track-title" data-vinyl-title>未播放</h2>
+                <p class="deck-track-artist" data-vinyl-artist>点击播放</p>
+              </div>
+            </div>
             <div class="deck-lyrics" aria-live="polite">
               <p class="lyric-cur" data-lyric-cur>关闭窗口后音乐也会继续播放</p>
               <p class="lyric-next" data-lyric-next></p>
@@ -244,7 +211,9 @@ const defaultPlaylistUrl = `https://music.163.com/#/playlist?id=${MUSIC_CONFIG.p
           <!-- Creator & NetEase Follow Banner -->
           <div class="netease-card">
             <div class="netease-identity">
-              <img class="netease-avatar" src={avatarSrc} alt={MUSIC_CONFIG.neteaseNickname} width="50" height="50" loading="lazy" decoding="async" />
+              <span class="netease-avatar">
+                <img src={avatarSrc} alt={MUSIC_CONFIG.neteaseNickname} width="50" height="50" loading="lazy" decoding="async" />
+              </span>
               <div style="min-width:0">
                 <div class="netease-badge-row">
                   <span class="netease-pill-badge">

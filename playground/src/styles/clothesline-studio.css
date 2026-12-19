@@ -911,10 +911,22 @@ html.dark .portal-btn {
   position: relative;
 }
 
+/* Leave the lower right free for the date stamp. */
+.polaroid-photo img,
+.polaroid-photo .gaze-avatar-canvas {
+  scale: 1.16;
+  translate: 0 -4%;
+}
+
+.about-portrait-frame img,
+.about-portrait-frame .gaze-avatar-canvas {
+  scale: 1.24;
+}
+
 .polaroid-photo {
   position: relative;
   width: 100%;
-  aspect-ratio: 1 / 1.02;
+  aspect-ratio: 1;
   overflow: hidden;
   background: #23201c;
   border-radius: 2px;
