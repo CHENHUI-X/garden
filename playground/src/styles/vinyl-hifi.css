@@ -1365,6 +1365,43 @@ html.dark .lyric-next {
   animation: vinylSpin 0.8s linear infinite;
 }
 
+@media (min-width: 961px) {
+  .vinyl-grid {
+    align-items: stretch;
+  }
+
+  .vinyl-deck-card {
+    align-self: start;
+  }
+
+  .vinyl-right-col {
+    height: 0;
+    min-height: 100%;
+  }
+
+  .netease-card {
+    flex-shrink: 0;
+  }
+
+  .tracklist-panel {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .tracklist-head {
+    flex-shrink: 0;
+  }
+
+  .tracklist-scroll,
+  .lyrics-stage {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+  }
+}
+
 @media (max-width: 960px) {
   .vinyl-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -1823,11 +1860,6 @@ html.dark .hw-chip[aria-pressed="true"],
     padding: 16px 18px;
   }
 
-  .tracklist-scroll,
-  .lyrics-stage {
-    height: 300px;
-  }
-
   /* Keep the transport reachable while the short card scrolls. */
   .deck-controls {
     position: sticky;
@@ -1887,7 +1919,16 @@ html.dark .hw-chip[aria-pressed="true"],
     width: 10px;
     height: 14px;
   }
+}
 
+@media (min-width: 768px) and (max-width: 960px) and (max-height: 680px) {
+  .tracklist-scroll,
+  .lyrics-stage {
+    height: 300px;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 960px) and (max-height: 600px) {
   .tracklist-scroll,
   .lyrics-stage {
     height: 240px;
