@@ -80,7 +80,7 @@ interface DustMote {
 export interface ClotheslineCallbacks {
   onOpenArtifact: (action: string, sourceEl: HTMLElement) => void;
   onLayoutChange: () => void;
-  onCursorState?: (state: "default" | "rope" | "open" | "book" | "btn", labelTop?: string, labelSub?: string) => void;
+  onCursorState?: (state: "default" | "rope" | "open" | "book" | "btn", action?: string) => void;
   onFirstInteract?: () => void;
 }
 
@@ -920,17 +920,7 @@ export class ClotheslineEngine {
           rope.nodes[nodeIdx].oy += 1.5;
           item.angVel += this.px < rope.nodes[nodeIdx].x ? 0.13 : -0.13;
         }
-        if (item.action === "book") {
-          this.cb.onCursorState?.("book", "READ", "翻开书册");
-        } else if (item.action === "about") {
-          this.cb.onCursorState?.("open", "ABOUT", "关于我");
-        } else if (item.action === "murmur") {
-          this.cb.onCursorState?.("open", "MEMO", "碎碎念");
-        } else if (item.action === "vinyl") {
-          this.cb.onCursorState?.("open", "VINYL", "留声机");
-        } else {
-          this.cb.onCursorState?.("open", "POST", "朋友们");
-        }
+        this.cb.onCursorState?.(item.action === "book" ? "book" : "open", item.action);
       });
 
       item.el.addEventListener("pointerleave", () => {

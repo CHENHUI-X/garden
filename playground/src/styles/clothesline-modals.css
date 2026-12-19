@@ -3363,16 +3363,6 @@ html.dark .pin-waline-slot .wl-btn.primary {
   transition: transform 0.45s var(--ease-expo);
 }
 
-/* Offscreen measurement box for exact page pagination */
-#book-measure-sandbox {
-  position: fixed;
-  top: -9999px;
-  left: -9999px;
-  visibility: hidden;
-  pointer-events: none;
-  z-index: -1;
-}
-
 /* ============================================================================
    Responsive Design (Tablet & Mobile <= 767px)
    ============================================================================ */

@@ -1608,17 +1608,6 @@ html.dark .lyric-next {
   border-radius: inherit;
 }
 
-.hang-vinyl-play {
-  position: relative;
-}
-
-.hang-vinyl-play::before {
-  content: "";
-  position: absolute;
-  inset: -6px;
-  border-radius: inherit;
-}
-
 /* Blur a smaller surface before scaling up the aura. */
 html.low-power .vinyl-aura-bg img {
   filter: blur(8px) saturate(1.3);

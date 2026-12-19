@@ -1085,6 +1085,8 @@ html.dark .polaroid-tape {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  /* Keep the cover's transform box when the opening transition reverses. */
+  transform: rotateY(0deg);
   transform-origin: left center;
   transition: transform 0.65s var(--ease-expo), box-shadow 0.5s var(--ease);
   overflow: hidden;
@@ -1696,6 +1698,16 @@ html.dark .gesture-hint {
   color: inherit;
 }
 
+/* Offscreen measurement box for exact page pagination */
+#book-measure-sandbox {
+  position: fixed;
+  top: -9999px;
+  left: -9999px;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+
 /* ============================================================================
    Custom Magnetic Cursor (vasari-vhs-hero.md)
    ============================================================================ */
@@ -1719,6 +1731,12 @@ html.dark .gesture-hint {
   html.has-custom-cursor .studio-cursor {
     display: flex;
   }
+}
+
+/* Keep transform boxes stable when the cursor changes mode. */
+.cursor-ring,
+.cursor-dot {
+  transform: scale(1);
 }
 
 .cursor-ring {
@@ -1756,6 +1774,11 @@ html.dark .gesture-hint {
   transform: scale(0);
   opacity: 0;
   transition: transform 0.4s var(--ease), opacity 0.3s var(--ease);
+}
+
+/* Keep the same text bounds and animation phase when crossing between labels. */
+.cursor-label:not(.is-current) {
+  visibility: hidden;
 }
 
 .studio-cursor.is-btn .cursor-ring {
@@ -2355,6 +2378,7 @@ html.dark .gesture-hint {
 }
 
 .hang-sleeve-cover {
+  transform: scale(1);
   position: absolute;
   inset: 0;
   width: 100%;
@@ -2475,7 +2499,22 @@ html.dark .gesture-hint {
   text-overflow: ellipsis;
 }
 
+/* Match the player's transform box without promoting the icon before entry. */
+.hang-vinyl-play .play-morph-svg {
+  display: block;
+  transform-origin: center center;
+  transform: scale(1);
+}
+
+.hang-vinyl-play::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: inherit;
+}
+
 .hang-vinyl-play {
+  position: relative;
   width: 28px;
   height: 28px;
   border-radius: 50%;

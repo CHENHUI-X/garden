@@ -100,8 +100,10 @@ function initStudio(): void {
   // 1. Custom Magnetic Cursor (interpolated inside unified rAF loop!)
   // ==========================================================================
   const cursorEl = document.getElementById("studio-cursor");
-  const cursorTop = cursorEl?.querySelector<HTMLElement>("[data-cursor-top]");
-  const cursorSub = cursorEl?.querySelector<HTMLElement>("[data-cursor-sub]");
+  // Keep every label laid out. Swapping text on entry would force a fresh hit test
+  // while the pointer, rope and magnetic cursor are moving.
+  const cursorLabels = cursorEl?.querySelectorAll<HTMLElement>("[data-cursor-label]");
+  let cursorAction: string | undefined;
 
   let mx = window.innerWidth * 0.5;
   let my = window.innerHeight * 0.5;
@@ -115,8 +117,7 @@ function initStudio(): void {
 
   const setCursorState = (
     mode: "default" | "rope" | "open" | "book" | "btn",
-    topText = "OPEN",
-    subText = "展开"
+    action?: string
   ) => {
     if (!cursorEl) return;
     if (mode !== cursorMode) {
@@ -124,9 +125,12 @@ function initStudio(): void {
       if (mode !== "default") cursorEl.classList.add(`is-${mode}`);
       cursorMode = mode;
     }
-    if (mode === "open" || mode === "book") {
-      if (cursorTop && cursorTop.textContent !== topText) cursorTop.textContent = topText;
-      if (cursorSub && cursorSub.textContent !== subText) cursorSub.textContent = subText;
+    // Keep the last caption during the exit animation.
+    if (action && action !== cursorAction) {
+      cursorAction = action;
+      cursorLabels?.forEach((label) => {
+        label.classList.toggle("is-current", label.dataset.cursorLabel === action);
+      });
     }
   };
 
@@ -162,6 +166,7 @@ function initStudio(): void {
   // 2. Lazy Engines: Code-split Book Reader & Vinyl Player + Canvas Clothesline
   // ==========================================================================
   const vinylModal = document.getElementById("modal-vinyl");
+  let preparedBook: BookEngine | null = null;
   let bookInst: BookEngine | null = null;
   let bookPromise: Promise<BookEngine | null> | null = null;
   let vinylInst: VinylPlayerEngine | null = null;
@@ -170,18 +175,25 @@ function initStudio(): void {
   const loadBookModule = () => import("./book-engine");
   const loadVinylModule = () => import("./vinyl-player");
 
+  // Decode the paper textures and parse the detached chapter templates on dwell.
+  // Measuring the live page boxes waits for a press, keyboard focus or direct open.
+  const prepareBook = async () => {
+    const { BookEngine } = await loadBookModule();
+    preparedBook ??= new BookEngine(bookModal, sound);
+    return preparedBook;
+  };
+
   const ensureBook = (): Promise<BookEngine | null> => {
     if (bookInst) return Promise.resolve(bookInst);
     if (!bookPromise) {
-      // Pagination reads computed page dimensions, including when it runs during idle.
+      // Only a measured book may enter the opening transition.
       bookPromise = (async () => {
         try {
-          const [styled, { BookEngine }] = await Promise.all([
+          const [styled, engine] = await Promise.all([
             withTimeout(loadModalsCss(), LOAD_TIMEOUT_MS, "modals stylesheet"),
-            withTimeout(loadBookModule(), LOAD_TIMEOUT_MS, "book engine"),
+            withTimeout(prepareBook(), LOAD_TIMEOUT_MS, "book engine"),
           ]);
           if (!styled) throw new Error("modals stylesheet unavailable");
-          const engine = new BookEngine(bookModal, sound);
           await withTimeout(engine.rebuild(false), LOAD_TIMEOUT_MS, "book pagination");
           // The opening animation and its audio get their own browser task.
           await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
@@ -342,8 +354,8 @@ function initStudio(): void {
   const clothesline = new ClotheslineEngine(stage, ropeCanvas, sound, {
     onOpenArtifact: (action, sourceEl) => openModal(action, sourceEl),
     onLayoutChange: wakeMainLoop,
-    onCursorState: (mode, top, sub) => {
-      if (!activeModal) setCursorState(mode, top, sub);
+    onCursorState: (mode, action) => {
+      if (!activeModal) setCursorState(mode, action);
     },
     onFirstInteract: () => {
       hintEl?.classList.add("quiet");
@@ -1678,7 +1690,7 @@ function initStudio(): void {
     const key = trigger.dataset.action ?? trigger.dataset.openModal;
     if (saveData || (key !== "book" && key !== "vinyl")) return;
     if (key === "book") sound.prepareBook();
-    if (key === "book" ? bookPromise : vinylPromise) return;
+    if (key === "book" ? bookPromise || (hovering && preparedBook) : vinylPromise) return;
 
     // A press or keyboard focus always bypasses the hover delay. The actual
     // open action shares these promises and handles retries and error messages.
@@ -1698,6 +1710,7 @@ function initStudio(): void {
       if (key === "book" ? bookPromise : vinylPromise) return;
       const remaining = dwellMs - (performance.now() - Math.max(entered, lastActivityTs));
       if (remaining > 0) warmTimer = window.setTimeout(whenStill, Math.ceil(remaining));
+      else if (key === "book") void prepareBook().catch(() => {});
       else warmEngine();
     };
     const resources = key === "book"

@@ -668,10 +668,18 @@ const searchIndex = {
     <div id="studio-cursor" class="studio-cursor" aria-hidden="true">
       <div class="cursor-ring"></div>
       <div class="cursor-dot"></div>
-      <div class="cursor-label">
-        <span data-cursor-top>OPEN</span>
-        <span data-cursor-sub>展开</span>
-      </div>
+      {[
+        ["about", "ABOUT", "关于我"],
+        ["book", "READ", "翻开书册"],
+        ["murmur", "MEMO", "碎碎念"],
+        ["friends", "POST", "朋友们"],
+        ["vinyl", "VINYL", "留声机"],
+      ].map(([action, title, subtitle]) => (
+        <div class="cursor-label" data-cursor-label={action}>
+          <span>{title}</span>
+          <span>{subtitle}</span>
+        </div>
+      ))}
     </div>
 
     <!-- ======================================================================
