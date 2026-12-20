@@ -1,37 +1,34 @@
-/* 霞鹜 975 圆体（LXGW 975 Yuan, OFL-1.1）
-   自托管子集：覆盖站内现有中文与拉丁字符，避免第三方字体 CDN 与整包字体体积。 */
+/* 霞鹜 975 圆体（LXGW 975 Yuan, OFL-1.1）。后声明的首屏子集优先；
+   其他字符按需使用原字体。重新生成见 scripts/subset-studio-fonts.py。 */
 @font-face {
   font-family: "LXGW 975 Yuan SC";
   src: url("../assets/fonts/lxgw-975-yuan-400.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-/* 500 reuses the 400 cut so the handful of medium labels map explicitly. */
-@font-face {
-  font-family: "LXGW 975 Yuan SC";
-  src: url("../assets/fonts/lxgw-975-yuan-400.woff2") format("woff2");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-
-/* 600 reuses the 700 cut (previously implicit browser matching). */
-@font-face {
-  font-family: "LXGW 975 Yuan SC";
-  src: url("../assets/fonts/lxgw-975-yuan-700.woff2") format("woff2");
-  font-weight: 600;
-  font-style: normal;
+  font-weight: 400 500;
   font-display: swap;
 }
 
 @font-face {
   font-family: "LXGW 975 Yuan SC";
   src: url("../assets/fonts/lxgw-975-yuan-700.woff2") format("woff2");
-  font-weight: 700;
-  font-style: normal;
+  font-weight: 600 700;
   font-display: swap;
+}
+
+@font-face {
+  font-family: "LXGW 975 Yuan SC";
+  src: url("../assets/fonts/studio-400.woff2") format("woff2");
+  font-weight: 400 500;
+  font-display: swap;
+  unicode-range: U+0020, U+0043, U+0045, U+0048-0049, U+004E, U+0055, U+4E66, U+4E8E,
+    U+5173, U+518C, U+53CB, U+58F0, U+5E8F, U+5F00, U+5FF5, U+673A, U+7559, U+788E, U+7FFB, U+94FE;
+}
+
+@font-face {
+  font-family: "LXGW 975 Yuan SC";
+  src: url("../assets/fonts/studio-700.woff2") format("woff2");
+  font-weight: 600 700;
+  font-display: swap;
+  unicode-range: U+0020, U+0030-0039;
 }
 
 /* Metric-matched system fallback: LXGW 975 metrics are 930/-260 at 100px,
@@ -354,6 +351,11 @@ html.dark .clothesline-stage {
   --cobalt: var(--postmark);
 }
 
+.clothespin rect:first-child {
+  fill: #301d1445;
+  transform: translate(0.5px, 1px);
+}
+
 .clothespin rect:nth-child(2) {
   fill: color-mix(in srgb, var(--note), #9c6b3e 42%);
   stroke: color-mix(in srgb, var(--print-ink), #ac7941 50%);
@@ -361,6 +363,7 @@ html.dark .clothesline-stage {
 
 .blossoms i {
   position: absolute;
+  z-index: 1;
   top: 8%;
   left: 8%;
   opacity: 0;
@@ -390,18 +393,33 @@ html.has-modal-open .hang-vu-dots i {
   86%, 100% { transform: translate(13vw, 78vh) rotate(490deg) scaleX(.65); opacity: 0; }
 }
 
-/* Optional anime wallpaper whisper layer */
+/* Keep the original scene until the first wallpaper has decoded. */
 .anime-layer {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  background: var(--card);
   opacity: 0;
   transition: opacity 0.8s var(--ease);
 }
 
-html.anime-on .anime-layer {
+html.anime-on .anime-layer:has(> img.visible) {
   opacity: 1;
+}
+
+/* A single paper wash across both buffers keeps their crossfade even. */
+.anime-layer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background:
+    url("/images/paper-grain.png"),
+    linear-gradient(to bottom,
+      color-mix(in srgb, var(--card) 82%, transparent),
+      color-mix(in srgb, var(--card) 53%, transparent) 19% 80%,
+      color-mix(in srgb, var(--card) 76%, transparent));
 }
 
 .anime-layer img {
@@ -411,16 +429,21 @@ html.anime-on .anime-layer {
   height: 100%;
   object-fit: cover;
   opacity: 0;
-  transition: opacity 1.4s var(--ease);
-  filter: saturate(0.82) contrast(0.96);
+  /* Hold the outgoing buffer under the incoming fade to avoid a flash of paper. */
+  transition: opacity 0s 1.4s;
 }
 
 .anime-layer img.visible {
-  opacity: 0.25;
+  z-index: 1;
+  opacity: 1;
+  transition: opacity 1.4s var(--ease);
 }
 
-html.dark .anime-layer img.visible {
-  opacity: 0.29;
+@supports not selector(:has(*)) {
+  html.anime-on .anime-layer { opacity: 1; }
+  .anime-layer { background: transparent; }
+  .anime-layer::after { content: none; }
+  .anime-layer img.visible { opacity: 0.25; }
 }
 
 /* Combined dust + Verlet clothesline GPU canvas */
@@ -877,6 +900,18 @@ html.dark .portal-btn {
   transition: filter 0.35s var(--ease);
 }
 
+.hanger-btn::before {
+  content: "";
+  position: absolute;
+  z-index: 29;
+  top: 14px;
+  left: calc(50% - 10px);
+  width: 24px;
+  height: 15px;
+  background: radial-gradient(ellipse, #26160552, transparent 72%);
+  pointer-events: none;
+}
+
 .hanger-inner {
   position: relative;
   transform-style: preserve-3d;
@@ -1000,7 +1035,7 @@ html.dark .portal-btn {
 .art-polaroid {
   width: clamp(146px, 11.8vw, 186px);
   padding: 10px 10px 14px;
-  background: var(--photo);
+  background: url("/images/paper-grain.png"), var(--photo);
   border-radius: 3px;
   border: 1px solid rgba(22, 21, 19, 0.09);
   box-shadow: var(--shadow-soft), 0 1px 0 rgba(255, 255, 255, 0.7) inset;
@@ -1026,6 +1061,16 @@ html.dark .portal-btn {
   overflow: hidden;
   background: #23201c;
   border-radius: 2px;
+}
+
+.polaroid-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(125deg, #fff3, #ffffff0a 24%, transparent 25% 74%, #ffffff16);
+  box-shadow: inset 0 1px 2px #24181042, inset 0 -1px #fff5;
+  pointer-events: none;
 }
 
 .polaroid-photo img {
@@ -1183,7 +1228,12 @@ html.dark .portal-btn {
   height: 100%;
   z-index: 4;
   border-radius: 3px 10px 10px 3px;
-  background: var(--book-plate) 66% 20% / 79% 22% no-repeat, var(--book-tooling), var(--book-binding);
+  background:
+    var(--book-plate) 66% 20% / 79% 22% no-repeat,
+    var(--book-tooling),
+    linear-gradient(110deg, #fff2c41c, transparent 42% 90%, #21151924),
+    url("/images/paper-grain.png"),
+    var(--book-binding);
   color: var(--book-foil);
   padding: 19px 18px 17px 26px;
   display: flex;
@@ -1214,6 +1264,7 @@ html.dark .portal-btn {
   position: absolute;
   inset: 8px 8px 8px 16px;
   border: 1px solid color-mix(in srgb, var(--book-foil) 45%, transparent);
+  box-shadow: 0 1px 0 #26162540, inset 0 1px 0 #2616253d;
   border-radius: 2px 6px 6px 2px;
   pointer-events: none;
 }
@@ -1306,6 +1357,16 @@ html.dark .portal-btn {
   line-height: 1.25;
   color: var(--book-foil);
   white-space: nowrap;
+}
+
+@media screen and (forced-colors: none) {
+  .mini-book-title {
+    background-image: linear-gradient(118deg, var(--book-foil) 12%, #ffe19e 36%, #fffbe8 48%, #ffdf99 62%, var(--book-foil));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    text-shadow: 0 1px 1px #29181124;
+  }
 }
 
 .mini-book-en {
@@ -1412,15 +1473,27 @@ html.dark .portal-btn {
   z-index: 3;
   background: var(--note);
   padding: 18px 16px 16px;
-  box-shadow: var(--shadow-soft);
+  box-shadow: var(--shadow-soft), inset 0 1px #fff8, inset 0 -1px #45210024;
   /* Subtle ruled notebook lines */
-  background-image: repeating-linear-gradient(
+  background-image: url("/images/paper-grain.png"), repeating-linear-gradient(
     transparent,
     transparent 23px,
     rgba(22, 21, 19, 0.055) 23px,
     rgba(22, 21, 19, 0.055) 24px
   );
   background-position: 0 14px;
+}
+
+.memo-front::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 12px;
+  height: 12px;
+  background: linear-gradient(135deg, #7e5c3829, #fff9 46%, #70482448 52%, #70482414);
+  border-radius: 3px 0 0;
+  pointer-events: none;
 }
 
 .memo-header {
@@ -1477,7 +1550,7 @@ html.dark .portal-btn {
 /* --- Artifact 4: Airmail Postcard (Friends) --- */
 .art-postcard {
   width: clamp(152px, 12.6vw, 192px);
-  background: linear-gradient(120deg, #ffffff25, transparent 80%), var(--mail);
+  background: url("/images/paper-grain.png"), linear-gradient(120deg, #ffffff36, transparent 80%), var(--mail);
   border-radius: 3px;
   padding: 14px 14px 11px;
   position: relative;
@@ -1508,11 +1581,29 @@ html.dark .portal-btn {
 }
 
 .postcard-top {
+  position: relative;
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 6px;
   margin-top: 3px;
+}
+
+@supports (mask: none) {
+  .postcard-top::after { content: ""; }
+}
+
+.postcard-top::after {
+  position: absolute;
+  right: 20px;
+  bottom: -6px;
+  width: 51px;
+  height: 24px;
+  transform: rotate(-11deg);
+  background: var(--postmark);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 51 24' fill='none' stroke='black'%3E%3Ccircle cx='12' cy='12' r='11'/%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Cpath d='M8 12h8M25 8q6 -4 12 0t13 0M25 12q6 -4 12 0t13 0M25 16q6 -4 12 0t13 0'/%3E%3C/svg%3E") center / contain no-repeat;
+  opacity: 0.46;
+  pointer-events: none;
 }
 
 .postcard-airmail {
@@ -1530,7 +1621,14 @@ html.dark .portal-btn {
   width: 30px;
   height: 34px;
   flex-shrink: 0;
-  border: 1.5px dashed var(--rule-strong);
+  border: 2px solid var(--photo);
+  box-shadow: inset 0 0 0 1px var(--rule-strong);
+  mask:
+    radial-gradient(circle at 0 50%, transparent 1px, #000 1.3px) 0 0 / 100% 4px,
+    radial-gradient(circle at 100% 50%, transparent 1px, #000 1.3px) 0 0 / 100% 4px,
+    radial-gradient(circle at 50% 0, transparent 1px, #000 1.3px) 0 0 / 4px 100%,
+    radial-gradient(circle at 50% 100%, transparent 1px, #000 1.3px) 0 0 / 4px 100%;
+  mask-composite: intersect;
   display: flex;
   flex-direction: column;
   align-items: center;

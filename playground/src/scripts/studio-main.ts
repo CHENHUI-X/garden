@@ -632,8 +632,9 @@ function initStudio(): void {
         modalsCssReady = modalsCssReady || Boolean(styled);
         if (styled && ready) {
           setLoadStatus("");
-          openModal(key, entry.sourceEl, entry.slug);
+          loadModal(key, entry.sourceEl, entry.slug);
         } else {
+          backToParent();
           setLoadStatus("加载失败，点一下入口重试", 4500);
         }
       },
@@ -641,6 +642,7 @@ function initStudio(): void {
         if (pendingLoad !== entry) return;
         window.clearTimeout(entry.showTimer);
         pendingLoad = null;
+        backToParent();
         setLoadStatus("加载失败，点一下入口重试", 4500);
       }
     );
@@ -655,13 +657,6 @@ function initStudio(): void {
     if (mode === "top") {
       modalParents.length = 0;
       document.documentElement.classList.remove("has-modal-open");
-      const url = new URL(window.location.href);
-      const key = url.searchParams.get("open");
-      if (key && modalMap[key] instanceof HTMLElement) {
-        url.searchParams.delete("open");
-        if (key === "book") url.searchParams.delete("slug");
-        window.history.replaceState(window.history.state, "", url);
-      }
       return;
     }
     const entry = modalParents.pop();
@@ -752,8 +747,7 @@ function initStudio(): void {
 
     if (key === "book") {
       sound.prepareBook();
-      bookInst?.rebuild(false);
-      if (slug) bookInst?.openChapterBySlug(slug);
+      void bookInst?.rebuild(false, slug);
     } else if (key === "search") {
       ensureSearchReady();
     } else if (key === "vinyl") {
@@ -828,7 +822,57 @@ function initStudio(): void {
     anim.oncancel = finishOpenAnim;
   }
 
+  // History owns navigation. Loading a route (including a cold import finishing)
+  // must never push another entry, otherwise Back can reopen the same sheet.
+  let depth = history.state?.studioDepth ?? 0;
+  let navigating = false;
+  let requestedSlug: string | undefined;
+
+  function writeRoute(key: string, slug?: string, replace = false): void {
+    const url = new URL(location.href);
+    if (key) url.searchParams.set("open", key);
+    else url.searchParams.delete("open");
+    if (key === "book" && slug) url.searchParams.set("slug", slug);
+    else url.searchParams.delete("slug");
+    if (!replace) depth++;
+    const state = { ...history.state, studioDepth: depth };
+    if (replace) history.replaceState(state, "", url);
+    else history.pushState(state, "", url);
+  }
+
+  function backToParent(steps = 1): void {
+    if (!depth || navigating) return;
+    navigating = true;
+    history.go(-steps);
+  }
+
+  // A second navigation can land before the first exit animation finishes.
+  function settleNestedExit(): void {
+    if (!closingModal || !modalParents.length) return;
+    ++modalToken;
+    stopModalAnim();
+    finalizeClose(closingModal, "nested");
+  }
+
   function openModal(key: string, sourceEl?: HTMLElement | null, slug?: string): void {
+    const modal = modalMap[key];
+    if (!(modal instanceof HTMLElement) || navigating) return;
+    settleNestedExit();
+    const ancestor = modalParents.findIndex((entry) => entry.modal === modal);
+    if (ancestor >= 0) {
+      requestedSlug = slug;
+      backToParent(modalParents.length - ancestor + Number(!!pendingLoad));
+      return;
+    }
+    if (activeModal === modal && pendingLoad) {
+      closeActiveModal();
+      return;
+    }
+    writeRoute(key, slug, !!pendingLoad || activeModal === modal);
+    loadModal(key, sourceEl, slug);
+  }
+
+  function loadModal(key: string, sourceEl?: HTMLElement | null, slug?: string): void {
     const modal = modalMap[key];
     if (!(modal instanceof HTMLElement)) return;
     if (pendingLoad?.key === key) {
@@ -848,11 +892,12 @@ function initStudio(): void {
   }
 
   function closeActiveModal(): void {
-    if (pendingLoad) {
-      // Esc during a cold load cancels it cleanly instead of being swallowed.
-      cancelPendingLoad();
-      return;
-    }
+    if (!activeModal && !pendingLoad) return;
+    cancelPendingLoad();
+    backToParent();
+  }
+
+  function dismissModal(): void {
     if (!activeModal) return;
     const modal = activeModal;
     const isNested = modalParents.length > 0;
@@ -989,14 +1034,9 @@ function initStudio(): void {
       return;
     }
     if (e.key === "Escape") {
-      if (activeModal) {
+      if (activeModal || pendingLoad) {
         e.preventDefault();
         closeActiveModal();
-        return;
-      }
-      if (pendingLoad) {
-        e.preventDefault();
-        cancelPendingLoad();
         return;
       }
     }
@@ -1618,12 +1658,52 @@ function initStudio(): void {
     }, 120);
   });
 
-  // Auto-open modal when arriving via deep link (/?open=murmur, /posts/..., /about, etc.)
-  const params = new URLSearchParams(window.location.search);
+  window.addEventListener("popstate", () => {
+    const oldDepth = depth;
+    depth = history.state?.studioDepth ?? 0;
+    navigating = false;
+    cancelPendingLoad();
+    const params = new URLSearchParams(location.search);
+    const key = params.get("open") || "";
+    const jump = requestedSlug;
+    const slug = jump ?? (params.get("slug") || undefined);
+    if (jump && key === "book") writeRoute(key, jump, true);
+    requestedSlug = undefined;
+
+    settleNestedExit();
+    closeMurmurLightbox?.();
+    const target = modalMap[key];
+    if (!(target instanceof HTMLElement)) {
+      modalParents.length = 0;
+      dismissModal();
+      return;
+    }
+    if (target === activeModal) return;
+    const ancestor = modalParents.findIndex((entry) => entry.modal === target);
+    if (ancestor >= 0) {
+      modalParents.length = ancestor + 1;
+      if (key === "book" && jump) bookInst?.openChapterBySlug(jump);
+      dismissModal();
+      return;
+    }
+    if (depth < oldDepth) {
+      // After a reload the parent may exist in history but not in memory.
+      modalParents.length = 0;
+      dismissModal();
+    }
+    loadModal(key, null, slug);
+  });
+
+  // Seed one home entry under direct links, but never add entries on reload.
+  const params = new URLSearchParams(location.search);
   const openParam = params.get("open");
   const slugParam = params.get("slug") || undefined;
-  if (openParam) {
-    requestAnimationFrame(() => openModal(openParam, null, slugParam));
+  if (openParam && modalMap[openParam] instanceof HTMLElement) {
+    if (!depth) {
+      writeRoute("", undefined, true);
+      writeRoute(openParam, slugParam);
+    }
+    loadModal(openParam, null, slugParam);
   }
 
   const copyBtn = document.getElementById("btn-copy-email");

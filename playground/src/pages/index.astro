@@ -1,13 +1,14 @@
 ---
+import { parseMurmurs } from "../scripts/murmurs";
 import { getImage } from "astro:assets";
 import { getCollection } from "astro:content";
 import avatarImg from "../assets/portrait.jpg";
-import font400Url from "../assets/fonts/lxgw-975-yuan-400.woff2?url";
-import font700Url from "../assets/fonts/lxgw-975-yuan-700.woff2?url";
+import studioFontUrl from "../assets/fonts/studio-400.woff2?url";
 import vinylSleeveImg from "../assets/vinyl-sleeve-cover.jpg";
 import { MUSIC_CONFIG } from "../config/music";
 import { currentSolarTerm } from "../scripts/solar-term";
 import "../styles/clothesline-studio.css";
+import "../styles/studio-toolbar.css";
 import BookReaderModal from "../components/studio/BookReaderModal.astro";
 import StudioModals from "../components/studio/StudioModals.astro";
 import VinylPlayerModal from "../components/studio/VinylPlayerModal.astro";
@@ -65,90 +66,7 @@ const specials = await getCollection("specials");
 const murmurEntry = specials.find((s) => s.slug === "murmur");
 const friendsEntry = specials.find((s) => s.slug === "friends");
 
-interface MurmurImage {
-  src: string;
-  alt: string;
-}
-
-const murmurs: { date: string; paragraphs: string[]; images: MurmurImage[]; rawText: string }[] = [];
-
-function extractMurmurBlocks(body: string): string[] {
-  const blocks: string[] = [];
-  const openTag = '<div class="murmur-item">';
-  let searchFrom = 0;
-  while (searchFrom < body.length) {
-    const start = body.indexOf(openTag, searchFrom);
-    if (start === -1) break;
-    const contentStart = start + openTag.length;
-    let depth = 1;
-    const tagRe = /<div\b[^>]*>|<\/div>/gi;
-    tagRe.lastIndex = contentStart;
-    let end = body.length;
-    let tagMatch: RegExpExecArray | null;
-    while ((tagMatch = tagRe.exec(body)) !== null) {
-      if (tagMatch[0].toLowerCase().startsWith("</")) {
-        depth -= 1;
-        if (depth === 0) {
-          end = tagMatch.index;
-          searchFrom = tagMatch.index + tagMatch[0].length;
-          break;
-        }
-      } else {
-        depth += 1;
-      }
-    }
-    if (depth !== 0) break;
-    blocks.push(body.slice(contentStart, end));
-  }
-  return blocks;
-}
-
-if (murmurEntry?.body) {
-  for (const block of extractMurmurBlocks(murmurEntry.body)) {
-    const dateMatch = /<span class="murmur-date">([^<]+)<\/span>/.exec(block);
-    const date = dateMatch ? dateMatch[1].trim() : "";
-
-    const images: MurmurImage[] = [];
-    const seenSrc = new Set<string>();
-    const pushImg = (src: string, alt: string) => {
-      const cleanSrc = src.trim();
-      if (!cleanSrc || seenSrc.has(cleanSrc)) return;
-      seenSrc.add(cleanSrc);
-      images.push({ src: cleanSrc, alt: alt.trim() });
-    };
-
-    const htmlImgRe = /<img\b[^>]*>/gi;
-    let im: RegExpExecArray | null;
-    while ((im = htmlImgRe.exec(block)) !== null) {
-      const tag = im[0];
-      const srcMatch = /\bsrc=(?:"([^"]+)"|'([^']+)')/i.exec(tag);
-      const altMatch = /\balt=(?:"([^"]*)"|'([^']*)')/i.exec(tag);
-      const src = srcMatch?.[1] ?? srcMatch?.[2] ?? "";
-      const alt = altMatch?.[1] ?? altMatch?.[2] ?? "";
-      if (src) pushImg(src, alt);
-    }
-
-    const mdImgRe = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
-    let mm: RegExpExecArray | null;
-    while ((mm = mdImgRe.exec(block)) !== null) {
-      pushImg(mm[2] ?? "", mm[1] ?? "");
-    }
-
-    const textOnly = block
-      .replace(/<span class="murmur-date">[^<]*<\/span>/g, "")
-      .replace(/<div class="murmur-images"[^>]*>[\s\S]*?<\/div>/gi, "")
-      .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
-      .replace(/<[^>]+>/g, "")
-      .trim();
-    const paragraphs = textOnly
-      .split(/\n\s*\n/)
-      .map((p) => p.replace(/\s+/g, " ").trim())
-      .filter(Boolean);
-    if (date && (paragraphs.length || images.length)) {
-      murmurs.push({ date, paragraphs, images, rawText: paragraphs.join(" ") });
-    }
-  }
-}
+const murmurs = parseMurmurs(murmurEntry?.body ?? "");
 
 const friends: { name: string; desc: string; href: string; avatar: string }[] = [];
 if (friendsEntry?.body) {
@@ -222,9 +140,7 @@ const searchIndex = {
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preload" as="image" href={avatarWebp.src} fetchpriority="high" />
     <link rel="preload" as="image" href={vinylSleeveWebp.src} />
-    <!-- Body weight is needed for first text paint; the 700 heading cut loads with swap. -->
-    <link rel="preload" as="font" type="font/woff2" href={font400Url} crossorigin />
-    <link rel="preload" as="font" type="font/woff2" href={font700Url} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={studioFontUrl} crossorigin />
     <!-- Dialog contents are in the HTML, while their layout styles load on demand. -->
     <style is:inline>[role="dialog"][aria-hidden="true"] { display: none; }</style>
     <!-- Anti-FOUC theme bootstrap before first paint -->
@@ -270,8 +186,18 @@ const searchIndex = {
         history.replaceState(history.state, "", location.pathname + location.search);
         if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
           const dawn = document.createElement("div");
-          dawn.style.cssText = "position:fixed;inset:0;z-index:2147483647;pointer-events:none;background:radial-gradient(ellipse at 50% 50%, #fffdf0, #fff0cd 48%, #ffc9bc)";
+          dawn.style.cssText = "position:fixed;inset:0;z-index:2147483647;pointer-events:none;background:radial-gradient(ellipse at 50% 46%, #fffaf0, #ffe8c4 34%, #ffc49f 64%, #d98a86)";
           document.body.append(dawn);
+          const plane = new Image(72, 60);
+          plane.alt = "";
+          plane.src = "/images/arrival.svg";
+          plane.style.cssText = "position:fixed;left:50%;top:50%;translate:-50% -50%;width:clamp(48px,5vw,72px);height:auto;z-index:2147483647;pointer-events:none;filter:drop-shadow(0 5px 7px #68442660)";
+          document.body.append(plane);
+          plane.animate([
+            { transform: "translate(0,0) scale(1) rotate(0deg)", opacity: 1 },
+            { transform: "translate(12vw,-6vh) scale(.86) rotate(15deg)", opacity: 1, offset: .42 },
+            { transform: "translate(36vw,-35vh) scale(.18) rotate(-23deg)", opacity: 0 },
+          ], { duration: 740, easing: "cubic-bezier(.38,0,.32,1)" }).onfinish = () => plane.remove();
           dawn.animate([
             { opacity: 1, transform: "scale(1) translateY(0)" },
             { opacity: 0, transform: "scale(1.16) translateY(-6%)" },
@@ -287,7 +213,23 @@ const searchIndex = {
       </div>
     </div>
     <!-- Top Editorial Navigation Bar -->
-    <header class="top-bar">
+    <header class="top-bar studio-toolbar">
+      <a href="/" class="top-brand" aria-label="CHENHUI · 随想 首页">
+        <svg class="brand-planet" viewBox="0 0 44 44" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="studio-planet" x2=".8" y2="1">
+              <stop stop-color="#fff3cd" /><stop offset=".45" stop-color="#edb273" />
+              <stop offset="1" stop-color="#863c3b" />
+            </linearGradient>
+          </defs>
+          <circle cx="22" cy="22" r="13" fill="url(#studio-planet)" />
+          <path d="M10 21C-15 44 51 14 33 15" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          <path d="M35 0Q36 6 42 7Q36 8 35 14Q34 8 28 7Q34 6 35 0" fill="currentColor" />
+        </svg>
+        <h1 class="brand-word">CHENHUI</h1>
+        <span class="brand-sub">随想</span>
+      </a>
+
       <div class="top-left">
         <div class="status-chip lbl">
           <span class="status-dot" aria-hidden="true"></span>
@@ -299,89 +241,99 @@ const searchIndex = {
         </div>
       </div>
 
-      <a href="/" class="top-brand" aria-label="CHENHUI · 随想 首页">
-        <h1 class="brand-word">CHENHUI</h1>
-        <span class="brand-sub">随想</span>
-      </a>
-
       <div class="top-controls">
-        <button
-          type="button"
-          id="btn-vinyl"
-          class="ctrl-btn vinyl-top-btn"
-          data-open-modal="vinyl"
-          aria-haspopup="dialog"
-          aria-controls="modal-vinyl"
-          aria-expanded="false"
-          aria-label="打开网易云黑胶唱片机"
-          title="网易云黑胶唱片机 (M)"
-        >
-          <svg class="vinyl-mini-svg" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-            <circle cx="9" cy="9" r="7.5" stroke="currentColor" stroke-width="1.4" />
-            <circle cx="9" cy="9" r="4.8" stroke="currentColor" stroke-width="0.7" opacity="0.45" />
-            <circle cx="9" cy="9" r="2.6" fill="var(--accent)" />
-            <circle cx="9" cy="9" r="0.85" fill="var(--paper)" />
-          </svg>
-          <span class="ctrl-label">唱片机</span>
-        </button>
-
-        <button
-          type="button"
-          id="btn-sound"
-          class="ctrl-btn"
-          aria-pressed="true"
-          aria-label="切换交互音效"
-          title="切换交互音效"
-        >
-          <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-            <path d="M3 7h3l4-3.5v11L6 11H3V7z" stroke-linejoin="round" />
-            <path class="sound-on" d="M13 6.5a4 4 0 0 1 0 5M14.8 4.8a6.4 6.4 0 0 1 0 8.4" stroke-linecap="round" />
-            <path class="sound-off" d="M12 7l4 4m0-4-4 4" stroke-linecap="round" />
-          </svg>
-          <span class="ctrl-label" aria-hidden="true"><span class="sound-on">声效开</span><span class="sound-off">静音</span></span>
-        </button>
-
-        <button
-          type="button"
-          id="btn-anime-bg"
-          class="ctrl-btn"
-          aria-pressed="false"
-          aria-label="切换二次元画境背景"
-          title="叠加二次元氛围壁纸"
-        >
-          <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-            <rect x="2.5" y="3.5" width="13" height="11" rx="1.8" />
-            <circle cx="6.5" cy="7.2" r="1.2" />
-            <path d="M3 13l3.6-3.4 2.7 2.5 2.4-2.1 3.8 3" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          <span class="ctrl-label">画境</span>
-        </button>
-
-        <button
-          type="button"
-          id="btn-theme"
-          class="ctrl-btn"
-          aria-pressed="false"
-          aria-label="切换日间纸页与深夜台灯主题"
-          title="切换晴日 / 深夜台灯"
-        >
-          <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-            <circle cx="9" cy="9" r="3.4" />
-            <path d="M9 2v1.8M9 14.2V16M2 9h1.8M14.2 9H16M4.1 4.1l1.2 1.2M12.7 12.7l1.2 1.2M13.9 4.1l-1.2 1.2M5.3 12.7l-1.2 1.2" stroke-linecap="round" />
-          </svg>
-          <span class="ctrl-label">晴日</span>
-        </button>
-
-        <button type="button" class="ctrl-btn" data-open-modal="search" aria-haspopup="dialog" aria-controls="modal-search" aria-expanded="false" aria-label="站内检索" title="站内检索 (/)">
-          <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-            <circle cx="8" cy="8" r="4.8" />
-            <path d="M11.6 11.6L15.5 15.5" stroke-linecap="round" />
-          </svg>
-          <span class="ctrl-label">搜索</span>
-        </button>
+        <div class="tool-cluster">
+          <button
+            type="button"
+            id="btn-vinyl"
+            class="ctrl-btn vinyl-top-btn"
+            data-open-modal="vinyl"
+            aria-haspopup="dialog"
+            aria-controls="modal-vinyl"
+            aria-expanded="false"
+            aria-label="打开网易云黑胶唱片机"
+            title="网易云黑胶唱片机 (M)"
+          >
+            <svg class="vinyl-mini-svg" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+              <circle cx="9" cy="9" r="7.5" stroke="currentColor" stroke-width="1.4" />
+              <circle cx="9" cy="9" r="4.8" stroke="currentColor" stroke-width="0.7" opacity="0.45" />
+              <circle cx="9" cy="9" r="2.6" fill="var(--accent)" />
+              <circle cx="9" cy="9" r="0.85" fill="var(--paper)" />
+            </svg>
+            <span class="ctrl-label">唱片机</span>
+          </button>
+          <button type="button" class="ctrl-btn" data-open-modal="search" aria-haspopup="dialog" aria-controls="modal-search" aria-expanded="false" aria-label="站内检索" title="站内检索 (/)">
+            <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <circle cx="8" cy="8" r="4.8" />
+              <path d="M11.6 11.6L15.5 15.5" stroke-linecap="round" />
+            </svg>
+            <span class="ctrl-label">搜索</span>
+          </button>
+          <button type="button" id="btn-settings" class="ctrl-btn" aria-controls="studio-settings" aria-expanded="false" aria-label="随想偏好" title="音效、壁纸与主题">
+            <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="M2 5h3m4 0h7M2 13h7m4 0h3" stroke-linecap="round" />
+              <circle cx="7" cy="5" r="2" /><circle cx="11" cy="13" r="2" />
+            </svg>
+            <span class="ctrl-label">偏好</span>
+          </button>
+          <div id="studio-settings" role="group" aria-label="随想偏好" inert>
+            <button
+              type="button"
+              id="btn-sound"
+              class="ctrl-btn"
+              aria-pressed="true"
+              aria-label="切换交互音效"
+              title="切换交互音效"
+            >
+              <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <path d="M3 7h3l4-3.5v11L6 11H3V7z" stroke-linejoin="round" />
+                <path class="sound-on" d="M13 6.5a4 4 0 0 1 0 5M14.8 4.8a6.4 6.4 0 0 1 0 8.4" stroke-linecap="round" />
+                <path class="sound-off" d="M12 7l4 4m0-4-4 4" stroke-linecap="round" />
+              </svg>
+              <span>交互音效</span>
+              <span class="ctrl-label" aria-hidden="true"><span class="sound-on">开启</span><span class="sound-off">关闭</span></span>
+            </button>
+            <button
+              type="button"
+              id="btn-anime-bg"
+              class="ctrl-btn"
+              aria-pressed="false"
+              aria-label="切换二次元画境背景"
+              title="叠加二次元氛围壁纸"
+            >
+              <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="2.5" y="3.5" width="13" height="11" rx="1.8" />
+                <circle cx="6.5" cy="7.2" r="1.2" />
+                <path d="M3 13l3.6-3.4 2.7 2.5 2.4-2.1 3.8 3" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>画境壁纸</span>
+              <span class="ctrl-label" aria-hidden="true"><span class="wall-on">轮播中</span><span class="wall-off">关闭</span></span>
+            </button>
+            <button
+              type="button"
+              id="btn-theme"
+              class="ctrl-btn"
+              aria-pressed="false"
+              aria-label="切换日间纸页与深夜台灯主题"
+              title="切换晴日 / 深夜台灯 (T)"
+            >
+              <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <circle cx="9" cy="9" r="3.4" />
+                <path d="M9 2v1.8M9 14.2V16M2 9h1.8M14.2 9H16M4.1 4.1l1.2 1.2M12.7 12.7l1.2 1.2M13.9 4.1l-1.2 1.2M5.3 12.7l-1.2 1.2" stroke-linecap="round" />
+              </svg>
+              <span>主题</span>
+              <span class="ctrl-label">晴日</span>
+            </button>
+          </div>
+        </div>
 
         <span class="top-ctrl-sep" aria-hidden="true"></span>
-
+        <a href="https://tech.xuchenhui.cc/" class="ctrl-btn portal-btn" aria-label="前往格物" title="前往技术博客 · 格物">
+          <span class="tech-label">格物</span>
+          <svg class="portal-arrow" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+            <path d="M3.2 8.8L8.8 3.2M4.4 3.2h4.4v4.4" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </a>
         <a
           href="https://xuchenhui.cc/"
           class="ctrl-btn portal-btn"
@@ -399,6 +351,29 @@ const searchIndex = {
         </a>
       </div>
     </header>
+    <script is:inline>
+      // Register before early clicks are replayed, so even the first tap toggles once.
+      document.addEventListener("studio-ready", () => {
+        const toggle = document.getElementById("btn-settings");
+        const panel = document.getElementById("studio-settings");
+        function setOpen(open) {
+          toggle.setAttribute("aria-expanded", String(open));
+          panel.inert = !open;
+        }
+        function dismiss(event) {
+          if (!panel.inert && !panel.contains(event.target) && !toggle.contains(event.target)) setOpen(false);
+        }
+        toggle.addEventListener("click", () => setOpen(panel.inert));
+        document.addEventListener("pointerdown", dismiss);
+        document.addEventListener("focusin", dismiss);
+        document.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || panel.inert || event.isComposing) return;
+          event.preventDefault();
+          setOpen(false);
+          toggle.focus({ preventScroll: true });
+        });
+      }, { once: true });
+    </script>
 
     <!-- ======================================================================
          INTERACTIVE VERLET CLOTHESLINE STAGE (The Signature Hero)
@@ -653,7 +628,7 @@ const searchIndex = {
         <span>拨动晾衣绳 · 点击物件展开 · 快捷键 1-5</span>
       </div>
 
-      <nav class="quick-nav" aria-label="快捷入口">
+      <nav class="quick-nav studio-index" aria-label="快捷入口">
         <button type="button" class="quick-pill" data-open-modal="about" aria-haspopup="dialog" aria-controls="modal-about" aria-expanded="false"><span class="q-idx">01</span> 关于</button>
         <button type="button" class="quick-pill" data-open-modal="book" aria-haspopup="dialog" aria-controls="modal-book" aria-expanded="false"><span class="q-idx">02</span> 翻开书册</button>
         <button type="button" class="quick-pill" data-open-modal="murmur" aria-haspopup="dialog" aria-controls="modal-murmur" aria-expanded="false"><span class="q-idx">03</span> 碎碎念</button>

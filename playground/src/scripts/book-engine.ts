@@ -30,10 +30,24 @@ export interface MurmurBrief {
 interface BookPage {
   kind: "cover" | "frontispiece" | "toc" | "chapter" | "appendix" | "comments" | "endpaper";
   chapterIdx?: number;
+  offset?: number;
   chapterTitle?: string;
   slug?: string;
   html: string;
   folio?: number;
+}
+
+type Bookmark = { slug: string; offset: number };
+const BOOKMARK_KEY = "studio:book:bookmark";
+
+function readBookmark(): Bookmark | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(BOOKMARK_KEY) || "null");
+    if (typeof saved?.slug === "string" && Number.isSafeInteger(saved.offset) && saved.offset >= 0) return saved;
+  } catch {
+    // Storage may be unavailable in private browsing, or contain an old format.
+  }
+  return null;
 }
 
 type BookSpread = { left: BookPage | null; right: BookPage | null };
@@ -65,6 +79,8 @@ export class BookEngine {
   private pageIndicator: HTMLElement;
   private progressFill: HTMLElement;
   private activeSlug = "";
+  private bookmark = readBookmark();
+  private savedSpread: number | null = null;
   private measureBox: HTMLElement;
   private sound: StudioSound;
 
@@ -328,7 +344,8 @@ export class BookEngine {
   }
 
   /** Build / rebuild pages whenever book opens or viewport/font size changes */
-  public async rebuild(preserveRatio = false): Promise<void> {
+  public async rebuild(preserveRatio = false, slug?: string): Promise<void> {
+    if (!preserveRatio) this.pendingSlug = slug ?? null;
     window.clearTimeout(this.deferredRebuildTimer);
     if ((this.isTurning || this.dragActive) && this.paginationKey) {
       this.scheduleDeferredRebuild();
@@ -398,7 +415,7 @@ export class BookEngine {
       if (!closed) {
         // Defer image probing briefly so it never competes with modal open or first cover flip.
         this.scheduleImagePreload(450);
-        this.renderCurrentSpread();
+        if (!this.pendingSlug) this.renderCurrentSpread();
       }
       return;
     }
@@ -437,12 +454,13 @@ export class BookEngine {
       const startFolio = pages.length;
       chapterStartPage.push(startFolio);
       const chunks = yield* this.paginatePost(post, chIdx, pageW, pageH, imgMaxH);
-      chunks.forEach((chunkHtml, partIdx) => {
+      chunks.forEach(({ html: chunkHtml, offset }, partIdx) => {
         const folio = pages.length;
         const isLastPart = partIdx === chunks.length - 1;
         pages.push({
           kind: "chapter",
           chapterIdx: chIdx,
+          offset,
           chapterTitle: post.title,
           slug: post.slug,
           folio,
@@ -451,7 +469,7 @@ export class BookEngine {
             post.published,
             chunkHtml + (isLastPart ? `<div class="end-divider"><span>本篇终</span></div>` : ""),
             folio,
-            `${partIdx + 1} / ${chunks.length}`
+            `本篇 ${partIdx + 1} / ${chunks.length}`
           ),
         });
       });
@@ -501,9 +519,12 @@ export class BookEngine {
 
     // Fill TOC now that we have exact folio numbers for every chapter!
     this.pages[tocPageIndex].html = this.renderTocHtml(chaptersEnd);
+    const restore = !this.paginationKey || this.savedSpread === this.spreadIndex;
     this.paginationKey = key;
-
-    if (preserveRatio && wasToc) {
+    this.savedSpread = this.bookmarkSpread();
+    if (restore && this.savedSpread !== null) {
+      this.spreadIndex = this.savedSpread;
+    } else if (preserveRatio && wasToc) {
       this.spreadIndex = this.pageIndexToSpread(2);
     } else if (preserveRatio) {
       this.spreadIndex = Math.min(this.totalSpreads() - 1, Math.round(ratio * (this.totalSpreads() - 1)));
@@ -511,7 +532,7 @@ export class BookEngine {
       this.spreadIndex = Math.min(this.spreadIndex, this.totalSpreads() - 1);
     }
 
-    if (!closed) this.renderCurrentSpread();
+    if (!closed && !this.pendingSlug) this.renderCurrentSpread();
   }
 
   /** Stamp deterministic pixel dimensions on cloned media inside #book-measure-sandbox so scrollHeight is exact before decode */
@@ -573,7 +594,7 @@ export class BookEngine {
   }
 
   /** Split rendered HTML of a post into exact-height page chunks */
-  private *paginatePost(post: PostMeta, chIdx: number, pageW: number, pageH: number, imgMaxH: number): Generator<void, string[]> {
+  private *paginatePost(post: PostMeta, chIdx: number, pageW: number, pageH: number, imgMaxH: number): Generator<void, { html: string; offset: number }[]> {
     const sandbox = document.createElement("div");
     sandbox.className = "page-body";
     sandbox.style.width = `${Math.floor(pageW)}px`;
@@ -610,7 +631,8 @@ export class BookEngine {
       queue.push(node);
     });
 
-    const chunks: string[] = [];
+    const chunks: { html: string; offset: number }[] = [];
+    let offset = 0;
     const safeH = pageH - 12;
 
     // Measure directly on the current page. No full-chapter layout before
@@ -623,7 +645,9 @@ export class BookEngine {
       });
       const html = sandbox.innerHTML;
       if (html.trim()) {
-        chunks.push(html);
+        // Text and inline images retain their order across font and viewport changes.
+        chunks.push({ html, offset });
+        offset += (sandbox.textContent || "").replace(/\s/g, "").length + sandbox.querySelectorAll("img").length;
       }
       sandbox.innerHTML = "";
     };
@@ -864,7 +888,7 @@ export class BookEngine {
     }
 
     this.measureBox.innerHTML = "";
-    return chunks.length ? chunks : ["<p class='no-indent'>暂无内容。</p>"];
+    return chunks.length ? chunks : [{ html: "<p class='no-indent'>暂无内容。</p>", offset: 0 }];
   }
 
   private wrapBookPage(headLeft: string, headRight: string, bodyHtml: string, folio: number, footRight: string): string {
@@ -1172,6 +1196,34 @@ export class BookEngine {
     return prepared;
   }
 
+  private bookmarkSpread(): number | null {
+    const mark = this.bookmark;
+    if (!mark) return null;
+    const chapter = this.posts.findIndex((post) => post.slug === mark.slug);
+    let index = this.chapterStartPage[chapter];
+    if (index == null) return null;
+    while (this.pages[index + 1]?.chapterIdx === chapter && this.pages[index + 1].offset! <= mark.offset) index++;
+    return this.pageIndexToSpread(index);
+  }
+
+  private rememberSpread(left: BookPage | null, right: BookPage | null): void {
+    const page = left?.kind === "chapter" ? left : right;
+    // Keep the original anchor when a wider spread also includes earlier text.
+    if (!page?.slug || page.offset == null || this.savedSpread === this.spreadIndex) return;
+    this.saveBookmark(page.slug, page.offset);
+  }
+
+  private saveBookmark(slug: string, offset: number): void {
+    this.savedSpread = this.spreadIndex;
+    if (this.bookmark?.slug === slug && this.bookmark.offset === offset) return;
+    this.bookmark = { slug, offset };
+    try {
+      localStorage.setItem(BOOKMARK_KEY, JSON.stringify(this.bookmark));
+    } catch {
+      // Keep the in-memory bookmark if storage is blocked or full.
+    }
+  }
+
   private renderCurrentSpread(landedCover = false, landedCurl?: NonNullable<BookEngine["dragCurl"]>): void {
     this.clearPreparedCover();
     if (!this.isTurning && !this.dragCurl && !this.dragLeaf) {
@@ -1230,14 +1282,14 @@ export class BookEngine {
     } else if (this.isMobile) {
       setRollingText(
         this.pageIndicator,
-        `P.${String(this.spreadIndex).padStart(2, "0")} / ${String(this.pages.length - 1).padStart(2, "0")}`
+        `全书 ${String(this.spreadIndex).padStart(2, "0")} / ${String(this.pages.length - 1).padStart(2, "0")}`
       );
     } else {
       const lFolio = left?.folio ?? 0;
       const rFolio = right?.folio ?? lFolio;
       setRollingText(
         this.pageIndicator,
-        `P.${String(lFolio).padStart(2, "0")}–${String(rFolio).padStart(2, "0")} / ${String(this.pages.length - 1).padStart(2, "0")}`
+        `全书 ${String(lFolio).padStart(2, "0")}–${String(rFolio).padStart(2, "0")} / ${String(this.pages.length - 1).padStart(2, "0")}`
       );
     }
 
@@ -1246,6 +1298,8 @@ export class BookEngine {
     const rightThickness = Math.round(3 + (1 - pct) * 9);
     this.leftEdge.style.transform = `scaleX(${(leftThickness / 12).toFixed(3)})`;
     this.rightEdge.style.transform = `scaleX(${(rightThickness / 12).toFixed(3)})`;
+
+    this.rememberSpread(left, right);
 
     // Track active slug for share button
     this.activeSlug = right?.slug || left?.slug || this.posts[0]?.slug || "";
@@ -1257,6 +1311,7 @@ export class BookEngine {
         (target === "cover" && this.spreadIndex === 0) ||
         (target === "toc" && (this.isMobile ? this.spreadIndex === 1 || this.spreadIndex === 2 : this.spreadIndex === 1)) ||
         (target === "read" && this.spreadIndex >= (this.isMobile ? 3 : 2));
+      if (target === "read") btn.textContent = !active && this.savedSpread !== null ? "续读" : "正文";
       btn.classList.toggle("active", active);
       if (active) btn.setAttribute("aria-current", "location");
       else btn.removeAttribute("aria-current");
@@ -1594,6 +1649,7 @@ export class BookEngine {
     const idx = this.posts.findIndex((p) => p.slug === slug);
     const pageIdx = idx >= 0 ? (this.chapterStartPage[idx] ?? 3) : 2;
     this.spreadIndex = this.pageIndexToSpread(pageIdx);
+    if (idx >= 0) this.saveBookmark(slug, 0);
     this.renderCurrentSpread();
   }
 
@@ -2214,7 +2270,7 @@ export class BookEngine {
         else if (target === "toc") this.goToSpread(this.isMobile ? 2 : 1);
         else if (target === "read") {
           const ch0 = this.chapterStartPage[0] ?? 3;
-          this.goToSpread(this.pageIndexToSpread(ch0));
+          this.goToSpread(this.savedSpread ?? this.pageIndexToSpread(ch0));
         }
       });
     });
