@@ -1,4 +1,4 @@
-import{d as J}from"./index.astro_astro_type_script_index_0_lang.BpFhB72S.js";const Q=`
+import{d as J}from"./index.astro_astro_type_script_index_0_lang.OnZYw5U_.js";const Q=`
 attribute vec2 aPos;
 varying vec2 vUv;
 void main() {
