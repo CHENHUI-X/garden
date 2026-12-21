@@ -141,6 +141,7 @@ export class VinylPlayerEngine {
   private lyrics: LyricLine[] = [];
   private activeLyricIdx = -1;
   private loadingPromise: Promise<void> | null = null;
+  private initialTrackPending = false;
   private renderGate: Promise<void> = Promise.resolve();
   private trackRenderToken = 0;
   private thumbObserver: IntersectionObserver | null = null;
@@ -165,11 +166,12 @@ export class VinylPlayerEngine {
   private platterVel = 0;
   private vinylLabelEl: HTMLElement | null = null;
   private lyricRowEls: HTMLElement[] = [];
+  private readonly trackEq = document.createElement("span");
   private activeTrackRow: Element | null = null;
   private activeLyricRowEl: HTMLElement | null = null;
   private vuNeedleL: HTMLElement | null = null;
   private vuNeedleR: HTMLElement | null = null;
-  private tonearmEl: SVGGElement | null = null;
+  private tonearmEl: SVGSVGElement | null = null;
 
   private static readonly FALLBACK_COVER =
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'%3E%3Crect width='80' height='80' fill='%23201d1a'/%3E%3Ccircle cx='40' cy='40' r='30' fill='%23141312' stroke='%23332e29' stroke-width='2'/%3E%3Ccircle cx='40' cy='40' r='12' fill='%23c84b31'/%3E%3Ccircle cx='40' cy='40' r='3' fill='%23f5f3ee'/%3E%3C/svg%3E";
@@ -276,7 +278,7 @@ export class VinylPlayerEngine {
         if (image.src !== fallback) image.src = fallback;
       });
     }
-    this.tonearmEl = modal.querySelector<SVGGElement>(".vinyl-tonearm");
+    this.tonearmEl = modal.querySelector<SVGSVGElement>(".vinyl-tonearm");
     this.vuNeedleL = modal.querySelector<HTMLElement>("[data-vu-left]");
     this.vuNeedleR = modal.querySelector<HTMLElement>("[data-vu-right]");
     this.eqCanvas = modal.querySelector<HTMLCanvasElement>("#vinyl-eq-canvas");
@@ -309,6 +311,10 @@ export class VinylPlayerEngine {
       this.wakeEnergy = new Float32Array(this.wakeBars.length);
     }
     this.volumeBar = modal.querySelector<HTMLInputElement>("[data-vinyl-volume]");
+    // Only the selected song displays the animated indicator.
+    this.trackEq.className = "track-eq";
+    this.trackEq.setAttribute("aria-hidden", "true");
+    this.trackEq.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
     this.trackListEl = modal.querySelector<HTMLElement>("[data-vinyl-list]");
     this.trackCountEl = modal.querySelector<HTMLElement>("[data-vinyl-count]");
     this.playlistLinkEl = modal.querySelector<HTMLAnchorElement>("[data-netease-playlist-link]");
@@ -331,18 +337,14 @@ export class VinylPlayerEngine {
     this.syncMiniDockVisibility();
   }
 
-  public ensureLoaded(): void {
+  public ensureLoaded(opening?: Animation): void {
+    // A cancelled opening also releases the list. A slow frame must not
+    // cause a fixed timer to fire halfway through the transition.
+    this.renderGate = opening ? opening.finished.then(() => undefined, () => undefined) : Promise.resolve();
     if (this.tracks.length === 0 && !this.loadingPromise) {
       this.loadPlaylist(this.playlistId);
     }
-    this.hydratePendingTrack();
     this.syncMiniDockVisibility();
-  }
-
-  /** Delay only the tracklist DOM build (the fetch can start now) until the open animation ends. */
-  public holdRenderFor(ms: number): void {
-    if (ms <= 0) return;
-    this.renderGate = new Promise((resolve) => window.setTimeout(resolve, ms));
   }
 
   private hydratePendingTrack(): void {
@@ -551,6 +553,7 @@ export class VinylPlayerEngine {
     this.playlistId = id;
     // Stop appending the previous playlist while the replacement is in flight.
     const token = ++this.trackRenderToken;
+    this.initialTrackPending = false;
     this.activeTrackRow = null;
     this.thumbObserver?.disconnect();
     this.thumbQueue = [];
@@ -643,10 +646,14 @@ export class VinylPlayerEngine {
         if (this.trackCountEl) {
           this.trackCountEl.textContent = `共 ${parsed.length} 首`;
         }
-        await this.renderGate;
-        if (token !== this.trackRenderToken) return;
-        this.renderTrackList();
-        this.selectTrack(0, false);
+        // Play/next can use the data immediately. Never reset a selection
+        // made during the entrance when the list finally appears.
+        this.initialTrackPending = true;
+        void this.renderGate.then(() => {
+          if (token !== this.trackRenderToken) return;
+          if (this.initialTrackPending) this.selectTrack(0, false);
+          this.renderTrackList();
+        });
         return;
       }
 
@@ -714,22 +721,23 @@ export class VinylPlayerEngine {
             <span class="track-name">${escapeHtml(t.name)}</span>
             <span class="track-artist">${escapeHtml(t.artist)}</span>
           </div>
-          <span class="track-eq" aria-hidden="true"><i></i><i></i><i></i></span>
         </button>
       `;
   }
 
-  private observeThumbs(imgs: HTMLImageElement[]): void {
-    if (!imgs.length) return;
+  private observeThumbs(group: HTMLElement): void {
     if ("IntersectionObserver" in window) {
       if (!this.thumbObserver) {
         this.thumbObserver = new IntersectionObserver(
           (entries) => {
             for (const entry of entries) {
-              if (entry.isIntersecting) {
-                const img = entry.target as HTMLImageElement;
-                this.thumbObserver?.unobserve(img);
-                this.thumbQueue.push(img);
+              if (!entry.isIntersecting || !this.trackListEl?.contains(entry.target)) continue;
+              this.thumbObserver?.unobserve(entry.target);
+              if (entry.target instanceof HTMLImageElement) {
+                this.thumbQueue.push(entry.target);
+              } else {
+                // Watch individual covers only once their group approaches the list viewport.
+                for (const img of entry.target.querySelectorAll("img[data-pic]")) this.thumbObserver?.observe(img);
               }
             }
             this.pumpThumbQueue();
@@ -737,9 +745,10 @@ export class VinylPlayerEngine {
           { root: this.trackListEl, rootMargin: "120px" }
         );
       }
-      imgs.forEach((img) => this.thumbObserver!.observe(img));
+      this.thumbObserver.observe(group);
     } else {
-      imgs.slice(0, 12).forEach((img) => this.thumbQueue.push(img));
+      const covers = group.querySelectorAll<HTMLImageElement>("img[data-pic]");
+      this.thumbQueue.push(...Array.from(covers).slice(0, 12));
       this.pumpThumbQueue();
     }
   }
@@ -749,25 +758,27 @@ export class VinylPlayerEngine {
     const token = this.trackRenderToken;
     this.trackListEl.innerHTML = "";
 
-    // Playlists can hold ~300 tracks. Rendering them all at once blocked the
-    // main thread for ~70ms right after the open animation. Build the first
-    // screenful immediately, then append the rest in yielded chunks.
-    const CHUNK = 36;
-    const chunk = document.createElement("template");
+    // Group layout and visibility checks so playback does not recheck
+    // hundreds of offscreen rows on every frame. Keep all titles searchable.
+    const groupSize = 16;
+    const rowHeight = 38 + 2 * 8; // Thumbnail and vertical padding in .track-row.
     let idx = 0;
     const step = () => {
       if (token !== this.trackRenderToken || !this.trackListEl) return;
-      const end = Math.min(this.tracks.length, idx + CHUNK);
-      let html = "";
-      for (let i = idx; i < end; i++) html += this.trackRowHtml(this.tracks[i], i);
-      // Only query the incoming rows. Re-scanning the entire list per chunk is quadratic.
-      chunk.innerHTML = html;
-      const imgs = Array.from(chunk.content.querySelectorAll<HTMLImageElement>("img[data-pic]"));
-      this.trackListEl.appendChild(chunk.content);
-      if (idx <= this.currentIdx && this.currentIdx < end) {
-        this.activeTrackRow = this.trackListEl.children.item(this.currentIdx);
+      const batchSize = idx === 0 ? groupSize : 2 * groupSize;
+      const end = Math.min(this.tracks.length, idx + batchSize);
+      for (let start = idx; start < end; start += groupSize) {
+        const group = document.createElement("div");
+        group.className = "track-group";
+        const tracks = this.tracks.slice(start, start + groupSize);
+        group.style.containIntrinsicBlockSize = `auto ${tracks.length * rowHeight}px`;
+        group.innerHTML = tracks.map((t, i) => this.trackRowHtml(t, start + i)).join("");
+        this.trackListEl.append(group);
+        this.observeThumbs(group);
       }
-      this.observeThumbs(imgs);
+      if (idx <= this.currentIdx && this.currentIdx < end) {
+        this.highlightActiveRow();
+      }
       idx = end;
       if (idx < this.tracks.length) window.setTimeout(step, 16);
     };
@@ -809,7 +820,7 @@ export class VinylPlayerEngine {
       this.activeLyricRowEl = nextEl;
       if (nextEl) {
         nextEl.classList.add("is-current");
-        if (scroll && this.lyricFullListEl.offsetParent) {
+        if (scroll && !this.lyricFullListEl.classList.contains("is-hidden")) {
           const behavior = this.reducedMotion.matches ? "auto" : "smooth";
           nextEl.scrollIntoView({ behavior, block: "center" });
         }
@@ -819,11 +830,11 @@ export class VinylPlayerEngine {
 
   private highlightActiveRow(): void {
     if (!this.trackListEl) return;
-    const row = this.trackListEl.children.item(this.currentIdx);
-    const next = row?.hasAttribute("data-track-idx") ? row : null;
+    const next = this.trackListEl.querySelector(`[data-track-idx="${this.currentIdx}"]`);
     if (this.activeTrackRow !== next) {
       this.activeTrackRow?.classList.remove("is-active", "is-playing");
       next?.classList.add("is-active");
+      next?.append(this.trackEq);
       this.activeTrackRow = next;
     }
     next?.classList.toggle("is-playing", this.isPlaying);
@@ -831,8 +842,8 @@ export class VinylPlayerEngine {
 
   public selectTrack(idx: number, autoPlay: boolean): void {
     if (!this.tracks.length) return;
-    // Loading a playlist can itself be part of a pending play request.
-    if (!this.loadingPromise || autoPlay) this.cancelPlaybackRequest();
+    this.initialTrackPending = false;
+    if (autoPlay) this.cancelPlaybackRequest();
     this.lyricRequest?.abort();
     this.lyricRequest = null;
     this.currentIdx = ((idx % this.tracks.length) + this.tracks.length) % this.tracks.length;
@@ -926,6 +937,7 @@ export class VinylPlayerEngine {
       this.playRequested = false;
       return;
     }
+    if (this.initialTrackPending) this.selectTrack(0, false);
     this.hydratePendingTrack();
     if (this.audio.error) this.audio.load();
     if (!this.isPlaying) {
@@ -935,12 +947,10 @@ export class VinylPlayerEngine {
       this.audio.playbackRate = this.rpm45 ? 1.12 : 1.0;
       await this.audio.play();
       if (token !== this.playToken) return;
-      this.isPlaying = true;
       this.consecutiveErrors = 0;
       this.setStatus("");
-      if (this.crackleOn) this.sound.setVinylAmbience(true);
-      this.syncPlayUi();
-      this.syncMiniDockVisibility();
+      // The play event normally starts the UI before buffering finishes.
+      if (!this.isPlaying) this.onPlaybackStart();
     } catch {
       // Media errors have their own skip handler. Ignore superseded play attempts.
       if (token !== this.playToken || this.audio.error) return;
@@ -1166,6 +1176,17 @@ export class VinylPlayerEngine {
     if (this.modal.classList.contains("is-open")) this.syncActiveLyricUi(true);
   }
 
+  private onPlaybackStart(): void {
+    if (this.audio.paused) return;
+    this.isPlaying = true;
+    if (this.miniSub && this.lyrics[this.activeLyricIdx]) {
+      this.miniSub.textContent = this.lyrics[this.activeLyricIdx].text;
+    }
+    if (this.crackleOn) this.sound.setVinylAmbience(true);
+    this.syncPlayUi();
+    this.syncMiniDockVisibility();
+  }
+
   private bindAudioEvents(): void {
     this.audio.addEventListener("loadedmetadata", () => {
       if (this.durTimeEl) this.durTimeEl.textContent = formatTime(this.audio.duration);
@@ -1186,17 +1207,7 @@ export class VinylPlayerEngine {
       }
     });
 
-    this.audio.addEventListener("play", () => {
-      if (!this.isPlaying) {
-        this.isPlaying = true;
-        if (this.miniSub && this.lyrics[this.activeLyricIdx]) {
-          this.miniSub.textContent = this.lyrics[this.activeLyricIdx].text;
-        }
-        if (this.crackleOn) this.sound.setVinylAmbience(true);
-        this.syncPlayUi();
-      }
-      this.syncMiniDockVisibility();
-    });
+    this.audio.addEventListener("play", () => this.onPlaybackStart());
 
     this.audio.addEventListener("error", () => {
       // A failed preload must never start music without a play action.

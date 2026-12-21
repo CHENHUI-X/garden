@@ -132,7 +132,10 @@ export class StudioSound {
     // Keep using the preloaded clips until the current gesture sequence settles.
     window.clearTimeout(this.warmTimer);
     this.warmTimer = window.setTimeout(() => {
-      if (!this.enabled || document.hidden || !this.ensureContext()) return;
+      // While the deck is visible, keep using the existing audio clips.
+      // Opening another audio device here can block the spinning platter.
+      if (!this.enabled || document.hidden || document.getElementById("modal-vinyl")?.classList.contains("is-open")) return;
+      if (!this.ensureContext()) return;
       for (const clip of this.fallbackPool.keys()) void this.loadBuffer(clip);
     }, 1100);
   }

@@ -90,7 +90,13 @@ function initStudio(): void {
     }).catch((error) => console.warn("Using the static portrait", error));
   };
   const bootGaze = () => {
-    if (!activeModal) setGazePaused(stage, false);
+    if (activeModal) return;
+    if (pendingLoad?.key === "vinyl") {
+      // Recheck after a cancelled or failed open, when the portrait is visible again.
+      window.setTimeout(bootGaze, 200);
+      return;
+    }
+    setGazePaused(stage, false);
   };
   if ("requestIdleCallback" in window) {
     window.requestIdleCallback(bootGaze, { timeout: lowPower ? 1400 : 600 });
@@ -173,11 +179,6 @@ function initStudio(): void {
   let preparedBook: BookEngine | null = null;
   let bookInst: BookEngine | null = null;
   let bookPromise: Promise<BookEngine | null> | null = null;
-  let deckActivated = false;
-  const endDeckPreparation = () => {
-    deckActivated = true;
-    if (vinylModal) delete vinylModal.dataset.deckLayout;
-  };
   let vinylInst: VinylPlayerEngine | null = null;
   let vinylPromise: Promise<VinylPlayerEngine | null> | null = null;
 
@@ -240,10 +241,18 @@ function initStudio(): void {
     return vinylPromise;
   };
 
+  const params = new URLSearchParams(location.search);
+  const openParam = params.get("open");
+  const slugParam = params.get("slug") || undefined;
+  // Overlap a direct link's requests with the initial clothesline layout.
+  // startPendingLoad shares both promises and handles failures.
+  if (openParam === "vinyl") {
+    void ensureVinyl().catch(() => {}); // The route below owns the error UI.
+    void loadModalsCss();
+  }
+
   document.querySelector<HTMLButtonElement>("[data-mini-toggle]")?.addEventListener("click", async (e) => {
     e.stopPropagation();
-    // Background playback must leave the closed tonearm and meters at rest.
-    endDeckPreparation();
     try {
       const v = await ensureVinyl();
       v?.togglePlay();
@@ -759,7 +768,6 @@ function initStudio(): void {
     if (!reducedMotion && modal.classList.contains("sheet-modal") && !resumed) {
       modal.classList.add("is-opening");
     }
-    if (key === "vinyl") endDeckPreparation();
     modal.classList.add("is-open");
     modal.setAttribute("aria-hidden", "false");
     setBackgroundInert(true);
@@ -769,12 +777,6 @@ function initStudio(): void {
       void bookInst?.rebuild(false, slug);
     } else if (key === "search") {
       ensureSearchReady();
-    } else if (key === "vinyl") {
-      void ensureVinyl().then((v) => {
-        // Fetch may start now; the DOM render waits for the FLIP to finish.
-        v?.holdRenderFor(reducedMotion ? 0 : 420);
-        v?.ensureLoaded(); // Also hydrates the dock and sizes the spectrum.
-      });
     }
     if (key !== "vinyl") vinylInst?.syncMiniDockVisibility();
 
@@ -797,7 +799,10 @@ function initStudio(): void {
     } else {
       requestAnimationFrame(() => requestAnimationFrame(finishLayout));
     }
-    if (reducedMotion) return;
+    if (reducedMotion) {
+      if (key === "vinyl") vinylInst?.ensureLoaded();
+      return;
+    }
 
     const from = visual
       ? { opacity: visual.opacity, transform: visual.transform }
@@ -814,6 +819,7 @@ function initStudio(): void {
       }
     );
     activeAnim = anim;
+    if (key === "vinyl") vinylInst?.ensureLoaded(anim);
     const revealOpeningFallback = window.setTimeout(() => {
       if (token === modalToken && activeModal === modal) {
         modal.classList.remove("is-opening");
@@ -825,15 +831,6 @@ function initStudio(): void {
         modal.classList.remove("is-opening");
       }
       if (activeAnim !== anim) return;
-      if (key === "book" && !vinylPromise && canWarmDeck) {
-        // M opens the player without a pointer intent. Prepare its event
-        // bindings after the book settles, leaving the playlist on demand.
-        window.requestIdleCallback(() => {
-          if (activeModal === bookModal && !document.hidden && !pendingLoad && !vinylPromise) {
-            void ensureVinyl().catch(() => {}); // A direct open retries failed imports.
-          }
-        });
-      }
       activeAnim = null;
       anim.onfinish = null;
       anim.oncancel = null;
@@ -1720,9 +1717,6 @@ function initStudio(): void {
   });
 
   // Seed one home entry under direct links, but never add entries on reload.
-  const params = new URLSearchParams(location.search);
-  const openParam = params.get("open");
-  const slugParam = params.get("slug") || undefined;
   if (openParam && modalMap[openParam] instanceof HTMLElement) {
     if (!depth) {
       writeRoute("", undefined, true);
@@ -1774,31 +1768,6 @@ function initStudio(): void {
     connection?: { saveData?: boolean; effectiveType?: string };
   }).connection;
   const saveData = Boolean(netConn?.saveData);
-
-  // The static deck needs several hundred layout boxes. Build them on
-  // different idle frames after the entrance, without fetching player JS
-  // or starting the playlist. Opening always takes over synchronously.
-  const slowConnection = /^(slow-)?2g$/.test(netConn?.effectiveType ?? "");
-  const canWarmDeck = !saveData && !slowConnection && !lowPower && "requestIdleCallback" in window;
-  if (vinylModal && canWarmDeck) {
-    const canPrepare = () => !deckActivated && !document.hidden && !activeModal && !pendingLoad;
-    const prepareDeck = async () => {
-      if (!canPrepare()) return;
-      const [sheets, deck] = await Promise.all([loadModalsCss(), ensureVinylCss()]);
-      if (!sheets || !deck) return;
-      for (const phase of ["controls", "arm", "meters", "ready"]) {
-        await new Promise<void>((resolve) => requestAnimationFrame(() => {
-          window.requestIdleCallback(() => resolve());
-        }));
-        if (!canPrepare()) {
-          delete vinylModal.dataset.deckLayout;
-          return;
-        }
-        vinylModal.dataset.deckLayout = phase;
-      }
-    };
-    window.setTimeout(prepareDeck, 820);
-  }
 
   // Fetch on entry, but keep pagination and player setup off a moving pointer's path.
   const dwellMs = 140;

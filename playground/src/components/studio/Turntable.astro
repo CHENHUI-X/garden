@@ -75,42 +75,43 @@ const { coverSrc } = Astro.props;
         <rect x="-12" y="-5" width="24" height="6" rx="2" fill="url(#deck-edge)"/>
         <rect x="6" y="-6" width="6" height="10" rx="1" fill="url(#deck-chrome)"/>
       </g>
-      <g class="vinyl-tonearm">
-        <g class="arm-lift">
-          <rect x="334" y="15" width="8" height="71" rx="2" fill="url(#deck-chrome)"/>
-          <rect x="322" y="12" width="32" height="22" rx="3" fill="url(#deck-grip)" stroke="#141313"/>
-          <rect x="323" y="14" width="30" height="16" fill="url(#deck-knurl)"/>
-          <rect x="323" y="29" width="30" height="4" fill="url(#deck-chrome)"/>
-          <rect x="327" y="36" width="22" height="5" rx="1" fill="url(#deck-grip)"/>
-          <rect x="334" y="80" width="8" height="115" rx="2" fill="url(#deck-chrome)"/>
-          <rect x="332" y="90" width="12" height="15" rx="2" fill="url(#deck-edge)"/>
-          <path d="M332 98H344M332 101H344" stroke="#423e38"/>
-          <path d="M338 190Q338 206 333 217" fill="none" stroke="#514e47" stroke-width="8"/>
-          <path d="M337 190Q337 206 332 217" fill="none" stroke="#d9d6cf" stroke-width="5"/>
-          <path d="M336 190Q336 206 331 217" fill="none" stroke="white" stroke-width="1.4"/>
-          <g transform="rotate(14 330 240)">
-            <rect x="324" y="209" width="12" height="13" rx="2" fill="url(#deck-chrome)"/>
-            <rect x="324" y="212" width="12" height="6" fill="url(#deck-knurl)"/>
-            <path d="M336 225H353V228H336Z" fill="url(#deck-edge)"/>
-            <rect x="324" y="226" width="12" height="16" rx="2" fill="#ac391f" stroke="#572314"/>
-            <path d="M323 218H337L340 224V237H320V224Z" fill="url(#deck-grip)" stroke="#151514"/>
-            <path d="M321 236H339" stroke="#aca299"/>
-            <circle cx="325" cy="228" r="1.6" fill="url(#deck-dome)"/>
-            <circle cx="335" cy="228" r="1.6" fill="url(#deck-dome)"/>
-            <path d="M328 222H332L330 226Z" fill="#fcd2a1"/>
-            <circle class="arm-stylus" cx="330" cy="240" r="1.35" fill="#f5c275"/>
-          </g>
-        </g>
-        <circle cx="338" cy="74" r="21" fill="url(#deck-chrome)" stroke="#262120"/>
-        <circle cx="338" cy="74" r="17" fill="#25262a" stroke="#fffbdf"/>
-        <circle cx="338" cy="74" r="13.5" fill="url(#deck-dome)"/>
-        <circle cx="338" cy="74" r="10" stroke="#423e38" stroke-width=".7" fill="none"/>
-        <circle cx="338" cy="74" r="4.5" fill="url(#deck-brass)"/>
-      </g>
       <g fill="#dfd4be" text-anchor="middle" font-family="Arial, sans-serif">
         <text x="338" y="266" font-size="9.3" font-weight="700" letter-spacing="1.2">CHENHUI</text>
         <text x="338" y="276" font-size="6.4" letter-spacing="1.3">STEREO LP</text>
       </g>
+    </svg>
+    <!-- Rotate the arm as a single layer without re-laying out the fixed hardware. -->
+    <svg class="deck-parts vinyl-tonearm" viewBox="0 0 400 290" aria-hidden="true">
+      <g class="arm-lift">
+        <rect x="334" y="15" width="8" height="71" rx="2" fill="url(#deck-chrome)"/>
+        <rect x="322" y="12" width="32" height="22" rx="3" fill="url(#deck-grip)" stroke="#141313"/>
+        <rect x="323" y="14" width="30" height="16" fill="url(#deck-knurl)"/>
+        <rect x="323" y="29" width="30" height="4" fill="url(#deck-chrome)"/>
+        <rect x="327" y="36" width="22" height="5" rx="1" fill="url(#deck-grip)"/>
+        <rect x="334" y="80" width="8" height="115" rx="2" fill="url(#deck-chrome)"/>
+        <rect x="332" y="90" width="12" height="15" rx="2" fill="url(#deck-edge)"/>
+        <path d="M332 98H344M332 101H344" stroke="#423e38"/>
+        <path d="M338 190Q338 206 333 217" fill="none" stroke="#514e47" stroke-width="8"/>
+        <path d="M337 190Q337 206 332 217" fill="none" stroke="#d9d6cf" stroke-width="5"/>
+        <path d="M336 190Q336 206 331 217" fill="none" stroke="white" stroke-width="1.4"/>
+        <g transform="rotate(14 330 240)">
+          <rect x="324" y="209" width="12" height="13" rx="2" fill="url(#deck-chrome)"/>
+          <rect x="324" y="212" width="12" height="6" fill="url(#deck-knurl)"/>
+          <path d="M336 225H353V228H336Z" fill="url(#deck-edge)"/>
+          <rect x="324" y="226" width="12" height="16" rx="2" fill="#ac391f" stroke="#572314"/>
+          <path d="M323 218H337L340 224V237H320V224Z" fill="url(#deck-grip)" stroke="#151514"/>
+          <path d="M321 236H339" stroke="#aca299"/>
+          <circle cx="325" cy="228" r="1.6" fill="url(#deck-dome)"/>
+          <circle cx="335" cy="228" r="1.6" fill="url(#deck-dome)"/>
+          <path d="M328 222H332L330 226Z" fill="#fcd2a1"/>
+          <circle class="arm-stylus" cx="330" cy="240" r="1.35" fill="#f5c275"/>
+        </g>
+      </g>
+      <circle cx="338" cy="74" r="21" fill="url(#deck-chrome)" stroke="#262120"/>
+      <circle cx="338" cy="74" r="17" fill="#25262a" stroke="#fffbdf"/>
+      <circle cx="338" cy="74" r="13.5" fill="url(#deck-dome)"/>
+      <circle cx="338" cy="74" r="10" stroke="#423e38" stroke-width=".7" fill="none"/>
+      <circle cx="338" cy="74" r="4.5" fill="url(#deck-brass)"/>
     </svg>
     <span class="plinth-lamp" aria-hidden="true"></span>
   </div>
