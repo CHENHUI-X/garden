@@ -7,6 +7,7 @@ export class StudioSound {
   private loadingBuffers = new Map<string, Promise<AudioBuffer | null>>();
   private fallbackPool = new Map<string, HTMLAudioElement>();
   private ambience?: HTMLAudioElement;
+  private warmTimer = 0;
   private lastNotchTs = 0;
   public enabled = true;
 
@@ -123,12 +124,17 @@ export class StudioSound {
       }
     }
     this.playFallback(name, rate, volume);
-    // Warm Web Audio context & buffer off frame 1 so animation never contends with AudioContext init.
-    window.setTimeout(() => {
-      if (!this.enabled || document.hidden) return;
-      const warmCtx = this.ensureContext();
-      if (warmCtx && !this.buffers.has(name)) void this.loadBuffer(name);
-    }, 140);
+    if (this.ctx) {
+      void this.loadBuffer(name);
+      return;
+    }
+    // Creating the first audio device can block for an entire transition.
+    // Keep using the preloaded clips until the current gesture sequence settles.
+    window.clearTimeout(this.warmTimer);
+    this.warmTimer = window.setTimeout(() => {
+      if (!this.enabled || document.hidden || !this.ensureContext()) return;
+      for (const clip of this.fallbackPool.keys()) void this.loadBuffer(clip);
+    }, 1100);
   }
 
   public clipClick(): void {

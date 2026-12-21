@@ -281,6 +281,13 @@ export class VinylPlayerEngine {
     this.vuNeedleR = modal.querySelector<HTMLElement>("[data-vu-right]");
     this.eqCanvas = modal.querySelector<HTMLCanvasElement>("#vinyl-eq-canvas");
     this.eqCtx = this.eqCanvas?.getContext("2d") || null;
+    // Size the backing store after layout, before paint. Reading clientWidth
+    // while opening would synchronously lay out the entire player.
+    if (this.eqCanvas && "ResizeObserver" in window) {
+      new ResizeObserver(() => {
+        if (this.modal.classList.contains("is-open")) this.syncEqCanvas();
+      }).observe(this.eqCanvas);
+    }
 
     this.trackTitleEl = modal.querySelector<HTMLElement>("[data-vinyl-title]");
     this.trackArtistEl = modal.querySelector<HTMLElement>("[data-vinyl-artist]");
@@ -382,7 +389,7 @@ export class VinylPlayerEngine {
       this.hydratePendingTrack();
       this.syncTimeProgressUi();
       this.syncActiveLyricUi(true);
-      this.syncEqCanvas();
+      if (!("ResizeObserver" in window)) this.syncEqCanvas();
       this.startMeterLoop();
     }
   }

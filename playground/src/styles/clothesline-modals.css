@@ -2102,6 +2102,9 @@ html.dark .curl-back-sheen {
 
 .page-body hr::after {
   content: "✦   ·   ✦";
+  /* Name macOS's existing star fallback so the first separator doesn't
+     need a system-wide glyph lookup while paginating the book. */
+  font-family: "Songti SC", "STSong", "Zapf Dingbats", var(--font-serif);
   position: absolute;
   inset: 0;
   display: flex;

@@ -175,15 +175,14 @@ function initStudio(): void {
   const loadBookModule = () => import("./book-engine");
   const loadVinylModule = () => import("./vinyl-player");
 
-  // Decode the paper textures and parse the detached chapter templates on dwell.
-  // Measuring the live page boxes waits for a press, keyboard focus or direct open.
+  // A settled hover, press and direct open share a single pagination pass.
   const prepareBook = async () => {
     const { BookEngine } = await loadBookModule();
     preparedBook ??= new BookEngine(bookModal, sound);
     return preparedBook;
   };
 
-  const ensureBook = (): Promise<BookEngine | null> => {
+  const ensureBook = (onHover = false): Promise<BookEngine | null> => {
     if (bookInst) return Promise.resolve(bookInst);
     if (!bookPromise) {
       // Only a measured book may enter the opening transition.
@@ -194,7 +193,8 @@ function initStudio(): void {
             withTimeout(prepareBook(), LOAD_TIMEOUT_MS, "book engine"),
           ]);
           if (!styled) throw new Error("modals stylesheet unavailable");
-          await withTimeout(engine.rebuild(false), LOAD_TIMEOUT_MS, "book pagination");
+          const background = onHover ? () => pendingLoad?.key !== "book" : undefined;
+          await withTimeout(engine.rebuild(false, undefined, background), LOAD_TIMEOUT_MS, "book pagination");
           // The opening animation and its audio get their own browser task.
           await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
           bookInst = engine;
@@ -693,6 +693,10 @@ function initStudio(): void {
     const resumed = closingModal === modal;
     const prevClosing = closingModal && closingModal !== modal ? closingModal : null;
     const visual = resumed ? readVisual(modal) : null;
+    // A trigger inside the outgoing sheet used to be hidden at measurement
+    // time. Keep that centered transition without flushing the new layout.
+    const trigger = sourceEl && !activeModal?.contains(sourceEl) ? sourceEl : null;
+    const origin = flipOrigin(visual || reducedMotion ? null : trigger, 28);
     const token = ++modalToken;
     stopModalAnim();
     if (prevClosing) finalizeClose(prevClosing, "abort");
@@ -782,13 +786,10 @@ function initStudio(): void {
 
     const from = visual
       ? { opacity: visual.opacity, transform: visual.transform }
-      : (() => {
-          const o = flipOrigin(sourceEl ?? null, 28);
-          return {
-            opacity: 0,
-            transform: `translate3d(${o.tx.toFixed(1)}px, ${o.ty.toFixed(1)}px, 0) scale(${o.scale.toFixed(3)})`,
-          };
-        })();
+      : {
+          opacity: 0,
+          transform: `translate3d(${origin.tx.toFixed(1)}px, ${origin.ty.toFixed(1)}px, 0) scale(${origin.scale.toFixed(3)})`,
+        };
     const anim = modal.animate(
       [from, { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" }],
       {
@@ -1054,10 +1055,10 @@ function initStudio(): void {
         openModal("vinyl", Array.from(controls).find(isVisibleEl));
       } else if (e.key === "ArrowRight" || e.key === "PageDown") {
         e.preventDefault();
-        bookInst?.step(1);
+        bookInst?.step(1, !e.repeat);
       } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
         e.preventDefault();
-        bookInst?.step(-1);
+        bookInst?.step(-1, !e.repeat);
       }
       return;
     }
@@ -1767,12 +1768,12 @@ function initStudio(): void {
     const key = trigger.dataset.action ?? trigger.dataset.openModal;
     if (saveData || (key !== "book" && key !== "vinyl")) return;
     if (key === "book") sound.prepareBook();
-    if (key === "book" ? bookPromise || (hovering && preparedBook) : vinylPromise) return;
+    if (key === "book" ? bookPromise : vinylPromise) return;
 
     // A press or keyboard focus always bypasses the hover delay. The actual
     // open action shares these promises and handles retries and error messages.
     const warmEngine = () => {
-      const engine = key === "book" ? ensureBook() : ensureVinyl();
+      const engine = key === "book" ? ensureBook(hovering) : ensureVinyl();
       void engine.catch(() => {});
     };
     if (!hovering) {
@@ -1787,7 +1788,6 @@ function initStudio(): void {
       if (key === "book" ? bookPromise : vinylPromise) return;
       const remaining = dwellMs - (performance.now() - Math.max(entered, lastActivityTs));
       if (remaining > 0) warmTimer = window.setTimeout(whenStill, Math.ceil(remaining));
-      else if (key === "book") void prepareBook().catch(() => {});
       else warmEngine();
     };
     const resources = key === "book"

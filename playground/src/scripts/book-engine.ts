@@ -150,6 +150,8 @@ export class BookEngine {
   } | null = null;
   private justDraggedUntil = 0;
   private wheelLock = 0;
+  private queuedStep: 1 | -1 | null = null;
+  private landingAt = 0;
   private rebuildId = 0;
   private rebuilding = false;
   private pendingSlug: string | null = null;
@@ -303,6 +305,8 @@ export class BookEngine {
   /** Cancel any in-flight drag curl or 3D page flip and clean up temporary overlays */
   public cancelActiveTurn(): void {
     this.closeLightbox?.();
+    this.queuedStep = null;
+    this.landingAt = 0;
     this.clearPreparedCover();
     if (this.activeFlipRaf) {
       cancelAnimationFrame(this.activeFlipRaf);
@@ -344,7 +348,7 @@ export class BookEngine {
   }
 
   /** Build / rebuild pages whenever book opens or viewport/font size changes */
-  public async rebuild(preserveRatio = false, slug?: string): Promise<void> {
+  public async rebuild(preserveRatio = false, slug?: string, background?: () => boolean): Promise<void> {
     if (!preserveRatio) this.pendingSlug = slug ?? null;
     window.clearTimeout(this.deferredRebuildTimer);
     if ((this.isTurning || this.dragActive) && this.paginationKey) {
@@ -361,8 +365,14 @@ export class BookEngine {
           this.scheduleDeferredRebuild();
           return;
         }
-        if (performance.now() - start >= 6) {
-          await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+        // Hover work shares frames with the moving clothesline. A click
+        // promotes this same generator instead of restarting pagination.
+        const idle = background?.() && "requestIdleCallback" in window;
+        if (performance.now() - start >= (idle ? 2 : 6)) {
+          await new Promise<void>((resolve) => {
+            if (idle) window.requestIdleCallback(() => resolve(), { timeout: 32 });
+            else window.setTimeout(resolve, 0);
+          });
           if (id !== this.rebuildId) return;
           if (this.isTurning || this.dragActive) {
             this.scheduleDeferredRebuild();
@@ -1674,8 +1684,23 @@ export class BookEngine {
     this.animateFlip(this.spreadIndex, clamped, dir, 0);
   }
 
-  public step(delta: 1 | -1): void {
+  public step(delta: 1 | -1, queue = true): void {
+    // Accept one deliberate tap near landing. Never chain trackpad inertia,
+    // held keys or a cancelled drag into another page turn.
+    if (this.isTurning) {
+      if (queue && this.landingAt && performance.now() >= this.landingAt - 220) {
+        this.queuedStep = delta;
+      }
+      return;
+    }
     this.goToSpread(this.spreadIndex + delta);
+  }
+
+  private finishTurn(): void {
+    this.landingAt = 0;
+    const next = this.queuedStep;
+    this.queuedStep = null;
+    if (next && this.modal.classList.contains("is-open")) this.step(next, false);
   }
 
   /** Smooth velvety S-curve: effortless lift -> natural glide -> feather-soft landing */
@@ -2106,7 +2131,10 @@ export class BookEngine {
       const frame = (now: number) => {
         this.activeFlipRaf = 0;
         if (!this.isTurning) return;
-        if (!startTs) startTs = now;
+        if (!startTs) {
+          startTs = now;
+          this.landingAt = now + duration;
+        }
         const raw = Math.max(0, Math.min(1, (now - startTs) / duration));
         const eased = this.softPaperEase(raw);
         const p = initialProgress + (1 - initialProgress) * eased;
@@ -2128,6 +2156,7 @@ export class BookEngine {
           this.spreadIndex = toSpread;
           this.isTurning = false;
           this.renderCurrentSpread(fromSpread === 0 && toSpread === 1, fromSpread === 0 ? undefined : rig);
+          this.finishTurn();
         }
       };
 
@@ -2157,7 +2186,10 @@ export class BookEngine {
     const frame = (now: number) => {
       this.activeFlipRaf = 0;
       if (!this.isTurning) return;
-      if (!startTs) startTs = now;
+      if (!startTs) {
+        startTs = now;
+        this.landingAt = now + duration;
+      }
       const raw = Math.max(0, Math.min(1, (now - startTs) / duration));
       const eased = this.softPaperEase(raw);
       const p = initialProgress + (1 - initialProgress) * eased;
@@ -2184,6 +2216,7 @@ export class BookEngine {
         this.spreadIndex = toSpread;
         this.isTurning = false;
         this.renderCurrentSpread(landedCover);
+        this.finishTurn();
       }
     };
 
@@ -2531,7 +2564,7 @@ export class BookEngine {
         const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
         if (Math.abs(d) > 22) {
           this.wheelLock = now;
-          this.step(d > 0 ? 1 : -1);
+          this.step(d > 0 ? 1 : -1, false);
         }
       },
       { passive: true }
