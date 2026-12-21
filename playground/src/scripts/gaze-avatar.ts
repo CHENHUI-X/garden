@@ -97,9 +97,19 @@ interface RigInstance {
 const instances = new WeakMap<HTMLCanvasElement, RigInstance>();
 const imageCache = new Map<string, Promise<HTMLImageElement>>();
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+function loadImage(src: string, canvas: HTMLCanvasElement): Promise<HTMLImageElement> {
   const cached = imageCache.get(src);
   if (cached) return cached;
+  // The portrait under the canvas is already decoded on most visits. Do
+  // not fetch a second copy when the response is uncached.
+  const portrait = canvas.parentElement?.querySelector("img");
+  if (portrait?.complete && portrait.naturalWidth && portrait.currentSrc === new URL(src, document.baseURI).href) {
+    const decoded = typeof portrait.decode === "function"
+      ? portrait.decode().then(() => portrait, () => portrait)
+      : Promise.resolve(portrait);
+    imageCache.set(src, decoded);
+    return decoded;
+  }
   const promise = new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
     img.decoding = "async";
@@ -597,7 +607,7 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     completeProgram();
   }
 
-  loadImage(baseSrc)
+  loadImage(baseSrc, canvas)
     .then((baseImg) => {
       window.setTimeout(() => {
         if (instances.get(canvas) !== inst) return;

@@ -62,6 +62,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
 }
 
 function initStudio(): void {
+  if (document.documentElement.hasAttribute("data-arriving")) {
+    document.addEventListener("studio-reveal", initStudio, { once: true });
+    return;
+  }
   const stage = document.getElementById("clothesline-stage");
   const ropeCanvas = document.getElementById("rope-canvas") as HTMLCanvasElement | null;
   const bookModal = document.getElementById("modal-book");
@@ -389,7 +393,9 @@ function initStudio(): void {
     loopRafId = 0;
     if (document.hidden) return;
 
-    const dt = Math.min(0.032, (now - lastFrameTs) / 1000 || 0.016);
+    // The frame timestamp can precede a wake-up in the same vsync.
+    // Negative deltas would reverse the easing and stall the fixed-step rope.
+    const dt = now > lastFrameTs ? Math.min(0.032, (now - lastFrameTs) / 1000) : 0.016;
     lastFrameTs = now;
 
     // After a quiet spell, drop the pointer so the dot grid stops waking dots,
@@ -667,6 +673,7 @@ function initStudio(): void {
       activeModal = parent;
       syncModalTriggers(modalKeyOf(parent), true);
       if (parent === modalMap.about) setGazePaused(parent, false);
+      if (parent === bookModal) bookInst?.resumeSpread();
       vinylInst?.syncMiniDockVisibility();
       const target = isVisibleEl(focus) ? focus : (getFocusables(parent)[0] ?? null);
       target?.focus({ preventScroll: true });

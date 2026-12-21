@@ -1142,6 +1142,13 @@ html.dark .social-chip {
   visibility: hidden;
 }
 
+/* The measuring pass only needs the shell's CSS dimensions. */
+.book-modal.is-measuring > :not(.book-stage),
+.book-modal.is-measuring .book-stage > :not(.book-shell),
+.book-modal.is-measuring .book-shell > * {
+  display: none;
+}
+
 .book-topbar {
   flex-shrink: 0;
   height: 66px;

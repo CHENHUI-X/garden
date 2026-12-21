@@ -95,6 +95,7 @@ export class BookEngine {
 
   private spreadIndex = 0;
   private isTurning = false;
+  private interruptedSpread = false;
   private isMobile = false;
   private fontSize = 15.8;
   private reducedMotion = false;
@@ -304,6 +305,9 @@ export class BookEngine {
 
   /** Cancel any in-flight drag curl or 3D page flip and clean up temporary overlays */
   public cancelActiveTurn(): void {
+    // During a curl the slot already contains the next page. Never leave
+    // that underlay paired with the current folio when a child sheet closes.
+    if (this.isTurning || this.dragCurl || this.dragLeaf) this.interruptedSpread = true;
     this.closeLightbox?.();
     this.queuedStep = null;
     this.landingAt = 0;
@@ -328,6 +332,10 @@ export class BookEngine {
     this.castRight.style.opacity = "0";
     this.castRight.style.transform = "";
     if (this.ribbon) this.ribbon.style.transform = "";
+  }
+
+  public resumeSpread(): void {
+    if (this.interruptedSpread) this.renderCurrentSpread();
   }
 
   private scheduleDeferredRebuild(): void {
@@ -1235,6 +1243,7 @@ export class BookEngine {
   }
 
   private renderCurrentSpread(landedCover = false, landedCurl?: NonNullable<BookEngine["dragCurl"]>): void {
+    this.interruptedSpread = false;
     this.clearPreparedCover();
     if (!this.isTurning && !this.dragCurl && !this.dragLeaf) {
       this.shell.querySelectorAll(".curl-stage, .flip-leaf").forEach((el) => el.remove());

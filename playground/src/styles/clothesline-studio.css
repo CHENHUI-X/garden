@@ -1869,6 +1869,7 @@ html.dark .gesture-hint {
 
 /* Offscreen measurement box for exact page pagination */
 #book-measure-sandbox {
+  contain: layout style paint;
   position: fixed;
   top: -9999px;
   left: -9999px;

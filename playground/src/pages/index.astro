@@ -7,12 +7,15 @@ import studioFontUrl from "../assets/fonts/studio-400.woff2?url";
 import vinylSleeveImg from "../assets/vinyl-sleeve-cover.jpg";
 import { MUSIC_CONFIG } from "../config/music";
 import { currentSolarTerm } from "../scripts/solar-term";
-import "../styles/clothesline-studio.css";
-import "../styles/studio-toolbar.css";
+import studioCss from "../styles/clothesline-studio.css?inline";
+import toolbarCss from "../styles/studio-toolbar.css?inline";
+import arrivalSvg from "../../public/images/arrival.svg?raw";
+
 import BookReaderModal from "../components/studio/BookReaderModal.astro";
 import StudioModals from "../components/studio/StudioModals.astro";
 import VinylPlayerModal from "../components/studio/VinylPlayerModal.astro";
 
+const arrivalSrc = `data:image/svg+xml,${encodeURIComponent(arrivalSvg)}`;
 const [avatarWebp, vinylSleeveWebp, vinylLabelWebp] = await Promise.all([
   getImage({ src: avatarImg, width: 640, format: "webp", quality: 86 }),
   getImage({ src: vinylSleeveImg, width: 360, format: "webp", quality: 84 }),
@@ -142,7 +145,12 @@ const searchIndex = {
     <link rel="preload" as="image" href={vinylSleeveWebp.src} />
     <link rel="preload" as="font" type="font/woff2" href={studioFontUrl} crossorigin />
     <!-- Dialog contents are in the HTML, while their layout styles load on demand. -->
-    <style is:inline>[role="dialog"][aria-hidden="true"] { display: none; }</style>
+    <style is:inline>
+      [role="dialog"][aria-hidden="true"] { display: none; }
+      /* Give the portal veil a compositor frame before measuring all five hangers. */
+      html[data-arriving="veil"] :is(.top-bar, .bottom-strip),
+      html[data-arriving] :is(.clothesline-stage, #studio-cursor) { display: none; }
+    </style>
     <!-- Anti-FOUC theme bootstrap before first paint -->
     <script is:inline>
       (function () {
@@ -179,20 +187,24 @@ const searchIndex = {
     <script>
       import "../scripts/studio-main";
     </script>
+    <!-- Avoid a blocking stylesheet round trip on the cross-site handoff. -->
+    <style is:inline set:html={studioCss + toolbarCss} />
   </head>
   <body>
-    <script is:inline>
+    <script is:inline define:vars={{ arrivalSrc }}>
       if (location.hash === "#from-portal") {
         history.replaceState(history.state, "", location.pathname + location.search);
         if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
           const dawn = document.createElement("div");
+          dawn.setAttribute("aria-hidden", "true");
           dawn.style.cssText = "position:fixed;inset:0;z-index:2147483647;pointer-events:none;background:radial-gradient(ellipse at 50% 46%, #fffaf0, #ffe8c4 34%, #ffc49f 64%, #d98a86)";
           document.body.append(dawn);
           const plane = new Image(72, 60);
           plane.alt = "";
-          plane.src = "/images/arrival.svg";
+          plane.src = arrivalSrc;
           plane.style.cssText = "position:fixed;left:50%;top:50%;translate:-50% -50%;width:clamp(48px,5vw,72px);height:auto;z-index:2147483647;pointer-events:none;filter:drop-shadow(0 5px 7px #68442660)";
           document.body.append(plane);
+          plane.style.willChange = dawn.style.willChange = "transform, opacity";
           plane.animate([
             { transform: "translate(0,0) scale(1) rotate(0deg)", opacity: 1 },
             { transform: "translate(12vw,-6vh) scale(.86) rotate(15deg)", opacity: 1, offset: .42 },
@@ -202,6 +214,25 @@ const searchIndex = {
             { opacity: 1, transform: "scale(1) translateY(0)" },
             { opacity: 0, transform: "scale(1.16) translateY(-6%)" },
           ], { duration: 510, easing: "cubic-bezier(.38,0,.2,1)" }).onfinish = () => dawn.remove();
+
+          document.documentElement.dataset.arriving = "veil";
+          const reveal = () => {
+            if (!document.documentElement.hasAttribute("data-arriving")) return;
+            delete document.documentElement.dataset.arriving;
+            document.dispatchEvent(new Event("studio-reveal"));
+          };
+          // A hidden tab may not get a frame until it becomes visible again.
+          const fallback = setTimeout(reveal, 160);
+          requestAnimationFrame(() => setTimeout(() => {
+            if (!document.documentElement.hasAttribute("data-arriving")) return;
+            // Lay out the toolbar and footer in a separate frame. The rope
+            // geometry reads the final footer height when the studio starts.
+            document.documentElement.dataset.arriving = "frame";
+            requestAnimationFrame(() => setTimeout(() => {
+              clearTimeout(fallback);
+              reveal();
+            }, 0));
+          }, 0));
         }
       }
     </script>
