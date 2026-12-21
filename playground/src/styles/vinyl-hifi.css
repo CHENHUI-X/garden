@@ -31,6 +31,26 @@
   background: var(--sheet);
 }
 
+/* Only the static deck participates in idle layout. No paint, input,
+   playlist, or player animation before the actual open. */
+#modal-vinyl[data-deck-layout][aria-hidden="true"] {
+  display: flex;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Leave the spectrum unmounted so the first real ResizeObserver entry
+   still sizes it at the current DPR. Keep the lazy avatar lazy. */
+[data-deck-layout="controls"] .deck-parts,
+:is([data-deck-layout="controls"], [data-deck-layout="arm"]) .hifi-meter-bay,
+[data-deck-layout]:not([data-deck-layout="ready"]) .vinyl-right-col,
+[data-deck-layout] .vinyl-aura-bg,
+[data-deck-layout] .tracklist-panel,
+[data-deck-layout] .netease-avatar img,
+[data-deck-layout] #vinyl-eq-canvas {
+  display: none;
+}
+
 .vinyl-aura-bg {
   position: absolute;
   inset: 0;
