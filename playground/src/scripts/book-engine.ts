@@ -120,6 +120,7 @@ export class BookEngine {
   private activeFlipRaf = 0;
   private prepareRaf = 0;
   private preparedCover: { leaf: HTMLElement | null; curl: BookEngine["dragCurl"] } | null = null;
+  private preparedUnderlayNodes: ChildNode[] = [];
   private dragDir: 1 | -1 | 0 = 0;
   private dragStartX = 0;
   private dragStartY = 0;
@@ -158,6 +159,11 @@ export class BookEngine {
   private pendingSlug: string | null = null;
   private deferredRebuildTimer = 0;
   private preloadTimer = 0;
+  private pagesGen = 0;
+  private renderedKey = "";
+  private shellMetrics: { key: string; width: number; height: number } | null = null;
+  private appliedFontSize = 0;
+  private fontLoadGen = 0;
 
   constructor(modal: HTMLElement, sound: StudioSound) {
     this.modal = modal;
@@ -195,6 +201,8 @@ export class BookEngine {
     this.loadSourceData();
     this.bindControls();
     document.fonts.addEventListener("loadingdone", () => {
+      this.fontLoadGen++;
+      this.shellMetrics = null;
       if (this.modal.classList.contains("is-open")) {
         // A deferred rounded face can finish after a deep-linked book opens.
         // Re-paginate once fonts settle so the visible spread matches the sandbox.
@@ -307,7 +315,10 @@ export class BookEngine {
   public cancelActiveTurn(): void {
     // During a curl the slot already contains the next page. Never leave
     // that underlay paired with the current folio when a child sheet closes.
-    if (this.isTurning || this.dragCurl || this.dragLeaf) this.interruptedSpread = true;
+    if (this.isTurning || this.dragCurl || this.dragLeaf) {
+      this.interruptedSpread = true;
+      this.renderedKey = "";
+    }
     this.closeLightbox?.();
     this.queuedStep = null;
     this.landingAt = 0;
@@ -326,7 +337,9 @@ export class BookEngine {
     this.dragLeaf = null;
     this.stage.classList.remove("is-dragging-page");
     this.shell.classList.remove("is-cover-opening");
-    this.shell.querySelectorAll(".curl-stage, .flip-leaf").forEach((el) => el.remove());
+    const leftovers = this.shell.querySelectorAll(".curl-stage, .flip-leaf");
+    if (leftovers.length) this.renderedKey = "";
+    leftovers.forEach((el) => el.remove());
     this.castLeft.style.opacity = "0";
     this.castLeft.style.transform = "";
     this.castRight.style.opacity = "0";
@@ -357,6 +370,7 @@ export class BookEngine {
 
   /** Build / rebuild pages whenever book opens or viewport/font size changes */
   public async rebuild(preserveRatio = false, slug?: string, background?: () => boolean): Promise<void> {
+    if (preserveRatio) this.shellMetrics = null;
     if (!preserveRatio) this.pendingSlug = slug ?? null;
     window.clearTimeout(this.deferredRebuildTimer);
     if ((this.isTurning || this.dragActive) && this.paginationKey) {
@@ -397,6 +411,31 @@ export class BookEngine {
     if (id === this.rebuildId && this.pendingSlug) this.openChapterBySlug(this.pendingSlug);
   }
 
+  /**
+   * Measure the untransformed book box at most once per viewport / font-size /
+   * font-load generation. Reusing the closed measuring pass when the modal
+   * opens avoids flushing layout synchronously inside performOpen or pointermove.
+   */
+  private measureShellBox(): { width: number; height: number } {
+    const key = `${window.innerWidth}x${window.innerHeight}|${this.fontSize}|${this.fontLoadGen}`;
+    if (this.shellMetrics?.key === key) return this.shellMetrics;
+    if (this.appliedFontSize !== this.fontSize) {
+      this.shell.style.setProperty("--book-font-size", `${this.fontSize}px`);
+      this.appliedFontSize = this.fontSize;
+    }
+    // Measure exact untransformed layout box (immune to modal open FLIP scale animation)
+    // Read the actual CSS box while closed too. Fractional viewport units and
+    // mobile browser chrome make estimated dimensions miss the open-page cache.
+    const closed = !this.modal.classList.contains("is-open");
+    if (closed) this.modal.classList.add("is-measuring");
+    const width = this.shell.offsetWidth;
+    const height = this.shell.offsetHeight;
+    if (closed) this.modal.classList.remove("is-measuring");
+    const measured = { key, width, height };
+    if (width > 80 && height > 80) this.shellMetrics = measured;
+    return measured;
+  }
+
   private *layoutPages(preserveRatio: boolean): Generator<void> {
     this.cancelActiveTurn();
     const wasToc = this.spreadIndex === (this.isMobile ? 2 : 1);
@@ -404,16 +443,8 @@ export class BookEngine {
     const ratio = preserveRatio ? this.spreadIndex / prevTotal : 0;
 
     this.isMobile = window.innerWidth <= 767;
-    this.shell.style.setProperty("--book-font-size", `${this.fontSize}px`);
-
-    // Measure exact untransformed layout box (immune to modal open FLIP scale animation)
-    // Read the actual CSS box while closed too. Fractional viewport units and
-    // mobile browser chrome make estimated dimensions miss the open-page cache.
     const closed = !this.modal.classList.contains("is-open");
-    if (closed) this.modal.classList.add("is-measuring");
-    const rawW = this.shell.offsetWidth;
-    const rawH = this.shell.offsetHeight;
-    if (closed) this.modal.classList.remove("is-measuring");
+    const { width: rawW, height: rawH } = this.measureShellBox();
     const bookW = rawW > 80 ? rawW : (this.isMobile ? window.innerWidth - 28 : Math.min(window.innerWidth * (window.innerWidth <= 960 ? 0.84 : 0.86), 1080));
     const bookH = rawH > 80 ? rawH : (this.isMobile ? Math.min(window.innerHeight * 0.8, 640) : Math.min(window.innerHeight * 0.74, 690));
 
@@ -495,6 +526,7 @@ export class BookEngine {
 
     this.pages = pages;
     this.chapterStartPage = chapterStartPage;
+    this.pagesGen++;
     const chaptersEnd = pages.length;
 
     // Ensure Appendix starts on a clean Left page on desktop (odd index in pages array)
@@ -1166,6 +1198,8 @@ export class BookEngine {
     this.preparedCover.leaf?.remove();
     this.preparedCover.curl?.root.remove();
     this.preparedCover = null;
+    for (const node of this.preparedUnderlayNodes) node.parentNode?.removeChild(node);
+    this.preparedUnderlayNodes = [];
     this.rightSlot.querySelector(".page-cover + .page-sheet")?.remove();
   }
 
@@ -1190,11 +1224,16 @@ export class BookEngine {
     this.prepareRaf = 0;
     const page = this.getSpreadPages(1).right!;
     const cover = this.rightSlot.firstElementChild!;
+    const anchor = cover.nextSibling;
     cover.insertAdjacentHTML("afterend", page.html);
+    const inserted: ChildNode[] = [];
+    for (let node = cover.nextSibling; node && node !== anchor; node = node.nextSibling) inserted.push(node);
+    this.preparedUnderlayNodes = inserted;
     cover.nextElementSibling?.setAttribute("inert", "");
   }
 
   private startCover() {
+    this.renderedKey = "";
     // Early input takes ownership of any work the scheduled frames haven't done.
     if (!this.preparedCover) {
       cancelAnimationFrame(this.prepareRaf);
@@ -1206,6 +1245,7 @@ export class BookEngine {
     }
     const prepared = this.preparedCover!;
     this.preparedCover = null;
+    this.preparedUnderlayNodes = [];
     const { leaf, curl } = prepared;
     const front = curl?.frontClip ?? leaf!.querySelector(".flip-face-front")!;
     front.prepend(this.rightSlot.firstElementChild!);
@@ -1244,11 +1284,24 @@ export class BookEngine {
 
   private renderCurrentSpread(landedCover = false, landedCurl?: NonNullable<BookEngine["dragCurl"]>): void {
     this.interruptedSpread = false;
+    const { left, right } = this.getSpreadPages(this.spreadIndex);
+    const renderKey = `${this.spreadIndex}/${this.pagesGen}/${this.isMobile ? "m" : "d"}`;
+    if (!landedCover && !landedCurl && this.renderedKey === renderKey) {
+      // The slots already hold this exact spread; keep laid-out pages, bound
+      // controls and rolling digits intact. Only the cover prepass is re-armed
+      // after the close path cleared its temporary sheets.
+      this.rightSlot.classList.remove("is-hover-left", "is-hover-right");
+      if (!this.reducedMotion && this.spreadIndex === 0 && !this.preparedCover && !this.prepareRaf) {
+        this.prepareRaf = requestAnimationFrame(() => {
+          this.prepareRaf = requestAnimationFrame(() => this.prepareCover());
+        });
+      }
+      return;
+    }
     this.clearPreparedCover();
     if (!this.isTurning && !this.dragCurl && !this.dragLeaf) {
       this.shell.querySelectorAll(".curl-stage, .flip-leaf").forEach((el) => el.remove());
     }
-    const { left, right } = this.getSpreadPages(this.spreadIndex);
     const isClosed = !this.isMobile && this.spreadIndex === 0;
     this.shell.classList.toggle("is-closed", isClosed);
 
@@ -1369,6 +1422,8 @@ export class BookEngine {
         void this.mountWalineInBook(slug);
       }
     }
+
+    this.renderedKey = renderKey;
   }
 
   private bindDynamicPageButtons(): void {
@@ -1749,7 +1804,8 @@ export class BookEngine {
   }
 
   private prepareLeafDrag(leaf: HTMLElement) {
-    return { leaf, lighting: this.leafLighting(leaf), span: Math.max(180, this.shell.clientWidth * 0.45) };
+    const { width } = this.measureShellBox();
+    return { leaf, lighting: this.leafLighting(leaf), span: Math.max(180, width * 0.45) };
   }
 
   private applyLeafPose(
@@ -1831,8 +1887,9 @@ export class BookEngine {
     reversePlay = false,
     preparingCover = false
   ): NonNullable<BookEngine["dragCurl"]> {
-    const pageW = this.isMobile ? this.shell.clientWidth : this.shell.clientWidth * 0.5;
-    const pageH = this.shell.clientHeight;
+    const { width: boxW, height: boxH } = this.measureShellBox();
+    const pageW = this.isMobile ? boxW : boxW * 0.5;
+    const pageH = boxH;
     const diagLen = Math.ceil(Math.hypot(pageW, pageH) + 80);
 
     const outgoing = this.isMobile ? null : (mirror ? this.leftSlot : this.rightSlot).firstElementChild;
@@ -2089,6 +2146,7 @@ export class BookEngine {
 
   // Both a live drag and a button turn need the same sheet and exposed page.
   private startPaperTurn(cur: BookSpread, nxt: BookSpread, dir: 1 | -1) {
+    this.renderedKey = "";
     if (dir === 1) {
       const back = this.isMobile ? PAPER_BACK : (nxt.left?.html || "");
       const rig = this.createCurlRig(cur.right?.html || "", back, false);
@@ -2110,6 +2168,7 @@ export class BookEngine {
     existingCurl?: NonNullable<BookEngine["dragCurl"]>,
     initialBiasY = 0
   ): void {
+    this.renderedKey = "";
     this.isTurning = true;
     this.sound.pageFlip();
 
@@ -2320,12 +2379,14 @@ export class BookEngine {
     // Font size A- / A+ controls -> dynamically re-paginates!
     this.modal.querySelector("[data-font-dec]")?.addEventListener("click", () => {
       this.fontSize = Math.max(13.5, +(this.fontSize - 1).toFixed(1));
+      this.shellMetrics = null;
       this.sound.tickNotch((this.fontSize - 13.5) / 6);
       this.showToast(`正文字号 ${this.fontSize.toFixed(1)} px`);
       this.rebuild(true);
     });
     this.modal.querySelector("[data-font-inc]")?.addEventListener("click", () => {
       this.fontSize = Math.min(19.5, +(this.fontSize + 1).toFixed(1));
+      this.shellMetrics = null;
       this.sound.tickNotch((this.fontSize - 13.5) / 6);
       this.showToast(`正文字号 ${this.fontSize.toFixed(1)} px`);
       this.rebuild(true);
@@ -2438,14 +2499,6 @@ export class BookEngine {
       this.dragBiasY = 0;
     });
 
-    this.stage.addEventListener(
-      "touchmove",
-      (e) => {
-        if (this.dragDir !== 0) e.preventDefault();
-      },
-      { passive: false }
-    );
-
     const paintDrag = () => {
       this.activeFlipRaf = 0;
       if (this.dragCurl) {
@@ -2471,6 +2524,7 @@ export class BookEngine {
           return;
         }
         this.dragDir = wantedDir;
+        this.renderedKey = "";
         try {
           this.stage.setPointerCapture(e.pointerId);
         } catch {
@@ -2582,9 +2636,13 @@ export class BookEngine {
     // Resize re-pagination
     let resizeTimer = 0;
     window.addEventListener("resize", () => {
+      this.shellMetrics = null;
       if (!this.modal.classList.contains("is-open")) return;
       window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => this.rebuild(true), 160);
+    });
+    window.addEventListener("orientationchange", () => {
+      this.shellMetrics = null;
     });
   }
 }
