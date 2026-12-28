@@ -337,6 +337,14 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     }
     if (!inst.ready || !inst.visible || inst.paused || document.hidden) return;
 
+    // Cap the gaze at ~60Hz on high-refresh displays, like the sibling loops.
+    // Skipped vsyncs leave lastTime untouched so elapsed-time damping and the
+    // blink trajectory still run on the rendered frame's wall-clock delta.
+    if (inst.lastTime > 0 && now - inst.lastTime < 12.5) {
+      inst.rafId = window.requestAnimationFrame(tick);
+      return;
+    }
+
     if (pointerMoved) {
       pointerMoved = false;
       updateRect(now);
