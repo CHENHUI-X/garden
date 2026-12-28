@@ -42,6 +42,9 @@ interface HangingItem {
   desktopNode: number;
   mobileRope: number;
   mobileNode: number;
+  // Active anchor resolved during layout so hot loops never allocate lookups.
+  anchorRopeIdx: number;
+  anchorNodeIdx: number;
   baseTilt: number;
   angle: number;
   angVel: number;
@@ -291,6 +294,8 @@ export class ClotheslineEngine {
         desktopNode: desktopNodes[idx] ?? 13,
         mobileRope: m.rope,
         mobileNode: m.node,
+        anchorRopeIdx: 0,
+        anchorNodeIdx: 0,
         baseTilt: baseTilts[idx] ?? 0,
         angle: baseTilts[idx] ?? 0,
         angVel: 0,
@@ -427,6 +432,8 @@ export class ClotheslineEngine {
       const ropeIdx = this.isMobile ? item.mobileRope : 0;
       const nodeIdx = this.isMobile ? item.mobileNode : item.desktopNode;
       const rope = this.ropes[ropeIdx];
+      item.anchorRopeIdx = rope ? ropeIdx : 0;
+      item.anchorNodeIdx = nodeIdx;
       if (rope && rope.nodes[nodeIdx]) {
         rope.nodes[nodeIdx].mass = this.isMobile ? Math.min(1.55, item.weight) : item.weight;
         item.lastAnchorX = rope.nodes[nodeIdx].x;
@@ -649,8 +656,8 @@ export class ClotheslineEngine {
       // node on the new layout, so release that drag instead.
       if (this.activeHanger) {
         const item = this.activeHanger;
-        this.dragRopeIdx = newMobile ? item.mobileRope : 0;
-        this.dragNodeIdx = newMobile ? item.mobileNode : item.desktopNode;
+        this.dragRopeIdx = item.anchorRopeIdx;
+        this.dragNodeIdx = item.anchorNodeIdx;
       } else {
         this.cancelDrag();
       }
@@ -709,8 +716,10 @@ export class ClotheslineEngine {
       }
     }
 
+    this.syncItemAnchors();
     for (const item of this.items) {
-      const { rope, nodeIdx } = this.getAnchorForItem(item);
+      const rope = this.ropes[item.anchorRopeIdx];
+      const nodeIdx = item.anchorNodeIdx;
       if (rope && rope.nodes[nodeIdx]) {
         item.lastAnchorX = rope.nodes[nodeIdx].x;
         if (Number.isFinite(item.dispX)) {
@@ -731,10 +740,13 @@ export class ClotheslineEngine {
     }
   }
 
-  private getAnchorForItem(item: HangingItem): { rope: RopeLine; nodeIdx: number } {
-    const ropeIdx = this.isMobile ? item.mobileRope : 0;
-    const nodeIdx = this.isMobile ? item.mobileNode : item.desktopNode;
-    return { rope: this.ropes[ropeIdx] || this.ropes[0], nodeIdx };
+  /** Refresh the per-item rope/node indices after the active layout changes. */
+  private syncItemAnchors(): void {
+    for (const item of this.items) {
+      const ropeIdx = this.isMobile ? item.mobileRope : 0;
+      item.anchorRopeIdx = this.ropes[ropeIdx] ? ropeIdx : 0;
+      item.anchorNodeIdx = this.isMobile ? item.mobileNode : item.desktopNode;
+    }
   }
 
   private findNearestRopeNode(x: number, y: number, maxDist: number): { ropeIdx: number; nodeIdx: number } | null {
@@ -925,7 +937,8 @@ export class ClotheslineEngine {
         item.cachedW = rect.width;
         item.cachedH = rect.height;
 
-        const { rope, nodeIdx } = this.getAnchorForItem(item);
+        const rope = this.ropes[item.anchorRopeIdx];
+        const nodeIdx = item.anchorNodeIdx;
         if (rope?.nodes[nodeIdx] && !this.reducedMotion) {
           rope.nodes[nodeIdx].oy += 1.5;
           item.angVel += this.px < rope.nodes[nodeIdx].x ? 0.13 : -0.13;
@@ -1085,8 +1098,9 @@ export class ClotheslineEngine {
 
     const scaleDt = dt * 60;
     for (const item of this.items) {
-      const { rope, nodeIdx } = this.getAnchorForItem(item);
+      const rope = this.ropes[item.anchorRopeIdx];
       if (!rope) continue;
+      const nodeIdx = item.anchorNodeIdx;
       const n = rope.nodes[nodeIdx];
       const prev = rope.nodes[Math.max(0, nodeIdx - 1)];
       const next = rope.nodes[Math.min(rope.nodes.length - 1, nodeIdx + 1)];
@@ -1114,8 +1128,9 @@ export class ClotheslineEngine {
     const gliding = performance.now() < this.tierGlideUntil && !this.reducedMotion && dt < 0.5;
     const glide = gliding ? 1 - Math.exp(-15 * dt) : 1;
     for (const item of this.items) {
-      const { rope, nodeIdx } = this.getAnchorForItem(item);
+      const rope = this.ropes[item.anchorRopeIdx];
       if (!rope) continue;
+      const nodeIdx = item.anchorNodeIdx;
       const n = rope.nodes[nodeIdx];
       const prev = rope.nodes[Math.max(0, nodeIdx - 1)];
       const next = rope.nodes[Math.min(rope.nodes.length - 1, nodeIdx + 1)];
@@ -1152,17 +1167,17 @@ export class ClotheslineEngine {
     }
   }
 
-  private traceRope(nodes: RopeNode[]): Path2D {
-    const path = new Path2D();
-    path.moveTo(nodes[0].x, nodes[0].y);
+  /** Trace the rope onto the context's current path (no per-frame Path2D allocation). */
+  private traceRope(ctx: CanvasRenderingContext2D, nodes: RopeNode[]): void {
+    ctx.beginPath();
+    ctx.moveTo(nodes[0].x, nodes[0].y);
     for (let i = 1; i < nodes.length - 1; i++) {
       const xc = (nodes[i].x + nodes[i + 1].x) * 0.5;
       const yc = (nodes[i].y + nodes[i + 1].y) * 0.5;
-      path.quadraticCurveTo(nodes[i].x, nodes[i].y, xc, yc);
+      ctx.quadraticCurveTo(nodes[i].x, nodes[i].y, xc, yc);
     }
     const last = nodes[nodes.length - 1];
-    path.lineTo(last.x, last.y);
-    return path;
+    ctx.lineTo(last.x, last.y);
   }
 
   private renderCanvas(nowMs: number): void {
@@ -1221,29 +1236,31 @@ export class ClotheslineEngine {
       if (nodes.length < 2) continue;
 
       // Soft cast shadow (2 crisp alpha strokes replace expensive SVG filter:blur)
-      const path = this.traceRope(nodes);
+      // Trace inside the translated state so the shadow offsets the current path itself.
       ctx.save();
       ctx.translate(0, 14);
       ctx.setLineDash([]);
+      this.traceRope(ctx, nodes);
       ctx.lineWidth = 8;
       ctx.strokeStyle = shadowOuter;
-      ctx.stroke(path);
+      ctx.stroke();
 
       ctx.lineWidth = 3.5;
       ctx.strokeStyle = shadowInner;
-      ctx.stroke(path);
+      ctx.stroke();
       ctx.restore();
 
       // Main linen rope
+      this.traceRope(ctx, nodes);
       ctx.lineWidth = 2.4;
       ctx.strokeStyle = ropeMain;
-      ctx.stroke(path);
+      ctx.stroke();
 
       // Static twisted braid highlight along the linen fibre (no moving ant-march)
       ctx.lineWidth = 1.1;
       ctx.strokeStyle = ropeBraid;
       ctx.setLineDash([5, 7]);
-      ctx.stroke(path);
+      ctx.stroke();
       ctx.setLineDash([]);
 
       // Left & right brass wall anchors

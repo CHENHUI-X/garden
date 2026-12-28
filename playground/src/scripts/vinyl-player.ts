@@ -393,6 +393,8 @@ export class VinylPlayerEngine {
       this.syncActiveLyricUi(true);
       if (!("ResizeObserver" in window)) this.syncEqCanvas();
       this.startMeterLoop();
+      // Resume any thumbnails left queued when the sheet closed.
+      this.pumpThumbQueue();
     }
   }
 
@@ -486,8 +488,6 @@ export class VinylPlayerEngine {
         const isDark = document.documentElement.classList.contains("dark");
         const accentColor = isDark ? "#e56a52" : "#c84b31";
         const goldColor = isDark ? "rgba(235, 217, 189, 0.55)" : "rgba(140, 114, 78, 0.48)";
-        const accentPath = new Path2D();
-        const goldPath = new Path2D();
         let hasAccent = false;
         let hasGold = false;
 
@@ -506,24 +506,29 @@ export class VinylPlayerEngine {
             this.specBars[i] = target;
           }
           if (this.specBars[i] !== previous) moving = true;
-          const bh = Math.max(3, this.specBars[i] * (h - 4));
-          const x = i * (barW + gap);
-          const y = h - bh;
-          if (this.specBars[i] > 0.56) {
-            accentPath.roundRect(x, y, barW, bh, 2);
-            hasAccent = true;
-          } else {
-            goldPath.roundRect(x, y, barW, bh, 2);
-            hasGold = true;
-          }
+          if (this.specBars[i] > 0.56) hasAccent = true;
+          else hasGold = true;
         }
+        // Fill gold bars first, then accent bars, matching the original two-path order.
         if (hasGold) {
           ctx.fillStyle = goldColor;
-          ctx.fill(goldPath);
+          ctx.beginPath();
+          for (let i = 0; i < count; i++) {
+            if (this.specBars[i] > 0.56) continue;
+            const bh = Math.max(3, this.specBars[i] * (h - 4));
+            ctx.roundRect(i * (barW + gap), h - bh, barW, bh, 2);
+          }
+          ctx.fill();
         }
         if (hasAccent) {
           ctx.fillStyle = accentColor;
-          ctx.fill(accentPath);
+          ctx.beginPath();
+          for (let i = 0; i < count; i++) {
+            if (this.specBars[i] <= 0.56) continue;
+            const bh = Math.max(3, this.specBars[i] * (h - 4));
+            ctx.roundRect(i * (barW + gap), h - bh, barW, bh, 2);
+          }
+          ctx.fill();
         }
       }
       // Let the original decay run until another step would produce exactly the same state.
@@ -679,6 +684,8 @@ export class VinylPlayerEngine {
   }
 
   private pumpThumbQueue(): void {
+    const isOpen = () => this.modal.classList.contains("is-open");
+    if (!isOpen()) return;
     const MAX_CONCURRENT = 2;
     while (this.thumbActiveCount < MAX_CONCURRENT && this.thumbQueue.length > 0) {
       const img = this.thumbQueue.shift()!;
@@ -688,17 +695,30 @@ export class VinylPlayerEngine {
       this.thumbActiveCount++;
       let finished = false;
       let timeoutId = 0;
-      const done = () => {
-        if (finished) return;
+      const release = () => {
         finished = true;
         window.clearTimeout(timeoutId);
         img.onload = null;
         img.onerror = null;
         this.thumbActiveCount = Math.max(0, this.thumbActiveCount - 1);
-        window.setTimeout(() => this.pumpThumbQueue(), 70);
+      };
+      const done = () => {
+        if (finished) return;
+        release();
+        // Closing the sheet stops the queue; the next open resumes it in order.
+        if (!isOpen() || this.thumbQueue.length === 0) return;
+        window.setTimeout(() => {
+          if (!isOpen() || this.thumbQueue.length === 0) return;
+          this.pumpThumbQueue();
+        }, 70);
       };
       timeoutId = window.setTimeout(() => {
         if (finished) return;
+        if (!isOpen()) {
+          // Closed before the fallback could show: exit without touching the hidden image.
+          release();
+          return;
+        }
         img.src = VinylPlayerEngine.FALLBACK_COVER;
         done();
       }, 4000);
