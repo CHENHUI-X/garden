@@ -61,6 +61,7 @@ const RADIUS_X = 270;
 const RADIUS_Y = 230;
 const IDLE_RETURN_MS = 3800;
 const BLINK_DURATION_MS = 175;
+const FRAME_BUDGET_MS = 17.5;
 
 interface RigInstance {
   uGazeLoc: WebGLUniformLocation | null;
@@ -329,6 +330,8 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
   let pointerX = 0;
   let pointerY = 0;
   let pointerMoved = false;
+  let lastRafAt = 0;
+  let rafInterval = 0;
   const tick = (now: number) => {
     inst.rafId = 0;
     if (!canvas.isConnected) {
@@ -337,13 +340,27 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
     }
     if (!inst.ready || !inst.visible || inst.paused || document.hidden) return;
 
+    const sinceRender = inst.lastTime > 0 ? now - inst.lastTime : 0;
+    const rafDelta = lastRafAt > 0 ? now - lastRafAt : 0;
+    lastRafAt = now;
+    if (rafDelta > 0 && rafDelta < 40) {
+      rafInterval = rafInterval > 0 ? rafInterval + (rafDelta - rafInterval) * 0.2 : rafDelta;
+    }
+    // Cap the loop near 60fps on high-refresh displays: skip a vsync only when
+    // the next one still lands within one ~60fps frame budget. This keeps
+    // 85-100Hz panels on every frame instead of halving them below 60fps.
+    if (inst.lastTime > 0 && sinceRender + rafInterval <= FRAME_BUDGET_MS) {
+      inst.rafId = window.requestAnimationFrame(tick);
+      return;
+    }
+
     if (pointerMoved) {
       pointerMoved = false;
       updateRect(now);
       inst.tx = Math.tanh((pointerX - inst.cx) / RADIUS_X);
       inst.ty = Math.tanh((pointerY - inst.cy) / RADIUS_Y);
     }
-    const dt = inst.lastTime > 0 ? Math.min(48, Math.max(4, now - inst.lastTime)) : 16.67;
+    const dt = inst.lastTime > 0 ? Math.min(48, Math.max(4, sinceRender)) : 16.67;
     inst.lastTime = now;
 
     const factor = 1 - Math.exp(-dt / 88);
@@ -392,6 +409,7 @@ function mountGazeCanvas(canvas: HTMLCanvasElement): void {
   const scheduleTick = () => {
     if (!inst.ready || !inst.visible || inst.paused || inst.rafId !== 0) return;
     inst.lastTime = 0;
+    lastRafAt = 0;
     inst.rafId = window.requestAnimationFrame(tick);
   };
 
