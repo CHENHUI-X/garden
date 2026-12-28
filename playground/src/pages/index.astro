@@ -55,7 +55,6 @@ const renderedPosts = await Promise.all(
       category: entry.data.category ?? "随笔",
       tags: entry.data.tags ?? [],
       charCount: cleaned.length,
-      plainText: cleaned,
       Content,
     };
   }),
@@ -110,27 +109,12 @@ const solarTerm = currentSolarTerm(new Date());
 const walineServerUrl =
   import.meta.env.PUBLIC_WALINE_SERVER_URL || "https://waline-comment-smoky.vercel.app";
 
-const murmurBriefs = murmurs.map((m) => ({
+// The book appendix renders the first three murmurs; no other homepage feature
+// reads this brief list, so keep the rest off the initial HTML.
+const murmurBriefs = murmurs.slice(0, 3).map((m) => ({
   date: m.date,
   excerpt: m.rawText,
 }));
-
-
-const searchIndex = {
-  posts: renderedPosts.map((p) => ({
-    slug: p.slug,
-    title: p.title,
-    description: p.description,
-    published: p.published,
-    category: p.category,
-    tags: p.tags,
-    text: p.plainText,
-  })),
-  murmurs: murmurs.map((m) => ({
-    date: m.date,
-    text: m.rawText,
-  })),
-};
 ---
 
 <!doctype html>
@@ -709,7 +693,6 @@ const searchIndex = {
     }
 
     <script id="studio-murmur-data" type="application/json" set:html={JSON.stringify(murmurBriefs)} />
-    <script id="studio-search-data" type="application/json" set:html={JSON.stringify(searchIndex)} />
 
     <!-- Full-Screen 3D Book Reader & Paper Sheet Modals -->
     <BookReaderModal walineServerUrl={walineServerUrl} />

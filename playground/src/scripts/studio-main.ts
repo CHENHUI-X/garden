@@ -776,7 +776,7 @@ function initStudio(): void {
       sound.prepareBook();
       void bookInst?.rebuild(false, slug);
     } else if (key === "search") {
-      ensureSearchReady();
+      ensureSearchReady(true);
     }
     if (key !== "vinyl") vinylInst?.syncMiniDockVisibility();
 
@@ -926,6 +926,9 @@ function initStudio(): void {
     // Read the live visual state first so an interrupted open/close continues
     // from where it is instead of snapping.
     const visual = activeAnim ? readVisual(modal) : null;
+    // Measure the trigger before dropping is-opening; that class change would
+    // otherwise invalidate the layout this rect read needs.
+    const closeOrigin = isNested || reducedMotion ? null : flipOrigin(lastTriggerEl, 24);
     const token = ++modalToken;
     stopModalAnim();
     modal.classList.remove("is-opening");
@@ -965,9 +968,7 @@ function initStudio(): void {
       return;
     }
 
-    const to = isNested
-      ? { tx: 0, ty: 0, scale: 0.96 }
-      : flipOrigin(lastTriggerEl, 24);
+    const to = closeOrigin ?? { tx: 0, ty: 0, scale: 0.96 };
     const from = visual ?? { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" };
     const anim = modal.animate(
       [
@@ -1145,6 +1146,7 @@ function initStudio(): void {
 
   const bgBtn = document.getElementById("btn-anime-bg");
   let resumeAnime: (() => void) | undefined;
+  let pauseAnime: (() => void) | undefined;
   const enableAnimeLayer = () => {
     if (resumeAnime) return resumeAnime();
     const imgA = document.getElementById("studio-bg-a") as HTMLImageElement | null;
@@ -1194,15 +1196,14 @@ function initStudio(): void {
     };
     // Wait through the fade before decoding a second full-size image, including on first use.
     let nextTimer = 0;
+    let rotateTimer = 0;
     const scheduleNext = () => {
       window.clearTimeout(nextTimer);
       nextTimer = window.setTimeout(() => {
         if (canRotate()) preload();
       }, 1600);
     };
-    resumeAnime = () => current ? scheduleNext() : preload();
-    preload();
-    window.setInterval(() => {
+    const rotate = () => {
       if (!canRotate()) return;
       // Keep the last frame if the next image failed or is still decoding.
       if (!ready) return preload();
@@ -1211,7 +1212,24 @@ function initStudio(): void {
       current = ready;
       ready = null;
       scheduleNext();
-    }, lowPower ? 60000 : 30000);
+    };
+    const startRotation = () => {
+      if (rotateTimer || document.hidden) return;
+      rotateTimer = window.setInterval(rotate, lowPower ? 60000 : 30000);
+    };
+    const stopRotation = () => {
+      window.clearInterval(rotateTimer);
+      rotateTimer = 0;
+      window.clearTimeout(nextTimer);
+      nextTimer = 0;
+    };
+    pauseAnime = stopRotation;
+    resumeAnime = () => {
+      startRotation();
+      return current ? scheduleNext() : preload();
+    };
+    startRotation();
+    preload();
   };
 
   try {
@@ -1230,6 +1248,15 @@ function initStudio(): void {
     } catch {}
     sound.clipClick();
     if (on) enableAnimeLayer();
+    else pauseAnime?.();
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      pauseAnime?.();
+    } else if (document.documentElement.classList.contains("anime-on")) {
+      enableAnimeLayer();
+    }
   });
 
   const clockEl = document.getElementById("live-clock");
@@ -1503,7 +1530,7 @@ function initStudio(): void {
   const searchInput = document.getElementById("studio-search-input") as HTMLInputElement | null;
   const searchResults = document.getElementById("studio-search-results");
   const searchMeta = document.getElementById("studio-search-meta");
-  const searchDataEl = document.getElementById("studio-search-data");
+  const SEARCH_INDEX_URL = "/search-index.json";
 
   interface SearchPost {
     slug: string;
@@ -1528,7 +1555,8 @@ function initStudio(): void {
 
   let searchPosts: PreparedPost[] = [];
   let searchMurmurs: PreparedMurmur[] = [];
-  let searchReady = false;
+  let searchState: "idle" | "loading" | "ready" | "error" = "idle";
+  let searchLoad: Promise<string> | null = null;
 
   const esc = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -1551,8 +1579,50 @@ function initStudio(): void {
     });
   };
 
+  const fetchSearchText = (): Promise<string> => {
+    if (searchLoad) return searchLoad;
+    const request = fetch(SEARCH_INDEX_URL, { headers: { Accept: "application/json" } })
+      .then((response) => {
+        if (!response.ok) throw new Error(`search index ${response.status}`);
+        return response.text();
+      })
+      .catch((error) => {
+        if (searchLoad === request) searchLoad = null;
+        throw error;
+      });
+    searchLoad = request;
+    // A hover prefetch may never be awaited; keep its failure off the console.
+    request.catch(() => {});
+    return request;
+  };
+
+  // Warm the index bytes on intent; parsing waits until the search sheet is used.
+  const prefetchSearch = (): void => {
+    if (searchState === "ready" || searchState === "loading") return;
+    void fetchSearchText().catch(() => {});
+  };
+
   const renderSearch = (rawQuery: string) => {
     if (!searchResults || !searchMeta) return;
+    if (searchState === "loading") {
+      searchMeta.textContent = "正在加载检索档案…";
+      searchResults.innerHTML = `<div class="search-empty">正在加载检索档案…</div>`;
+      return;
+    }
+    if (searchState === "error") {
+      searchMeta.textContent = "检索数据加载失败，请检查网络后重试";
+      searchResults.innerHTML = `
+        <button type="button" class="search-card" data-search-retry>
+          <div class="search-card-top">
+            <span class="search-badge">检索档案</span>
+          </div>
+          <h3 class="search-card-title">加载失败，点击重试</h3>
+          <p class="search-card-excerpt">未能读取搜索索引，请检查网络后再试一次。</p>
+        </button>
+      `;
+      return;
+    }
+    if (searchState !== "ready") return;
     const q = rawQuery.trim().toLowerCase();
 
     const postMatches = q
@@ -1628,6 +1698,10 @@ function initStudio(): void {
   // Results are replaced on each query. Keep one handler on their stable parent.
   searchResults?.addEventListener("click", (event) => {
     if (!(event.target instanceof Element)) return;
+    if (event.target.closest("[data-search-retry]")) {
+      ensureSearchReady(true);
+      return;
+    }
     const card = event.target.closest<HTMLButtonElement>(".search-card");
     if (!card) return;
     const { searchPost, searchMurmur } = card.dataset;
@@ -1639,35 +1713,49 @@ function initStudio(): void {
     }
   });
 
-  function ensureSearchReady(): void {
-    if (searchReady) return;
-    searchReady = true;
-    if (searchDataEl?.textContent) {
-      try {
-        const raw = JSON.parse(searchDataEl.textContent) as {
-          posts?: SearchPost[];
-          murmurs?: SearchMurmur[];
-        };
-        // Precompute lowercase haystacks once instead of on every keystroke.
-        searchPosts = (raw.posts || []).map((p) => ({
-          ...p,
-          hay: {
-            title: (p.title || "").toLowerCase(),
-            description: (p.description || "").toLowerCase(),
-            category: (p.category || "").toLowerCase(),
-            tags: (p.tags || []).map((t) => t.toLowerCase()),
-            text: (p.text || "").toLowerCase(),
-          },
-        }));
-        searchMurmurs = (raw.murmurs || []).map((m) => ({
-          ...m,
-          hay: (m.text || "").toLowerCase(),
-        }));
-      } catch {
-        // ignore malformed data
-      }
-    }
+  function ensureSearchReady(retry = false): void {
+    if (searchState === "ready" || searchState === "loading") return;
+    if (searchState === "error" && !retry) return;
+    searchState = "loading";
     renderSearch(searchInput?.value || "");
+    fetchSearchText().then(
+      (text) => {
+        try {
+          const raw = JSON.parse(text) as {
+            posts?: SearchPost[];
+            murmurs?: SearchMurmur[];
+          };
+          // Precompute lowercase haystacks once instead of on every keystroke.
+          searchPosts = (raw.posts || []).map((p) => ({
+            ...p,
+            hay: {
+              title: (p.title || "").toLowerCase(),
+              description: (p.description || "").toLowerCase(),
+              category: (p.category || "").toLowerCase(),
+              tags: (p.tags || []).map((t) => t.toLowerCase()),
+              text: (p.text || "").toLowerCase(),
+            },
+          }));
+          searchMurmurs = (raw.murmurs || []).map((m) => ({
+            ...m,
+            hay: (m.text || "").toLowerCase(),
+          }));
+          searchState = "ready";
+        } catch {
+          searchPosts = [];
+          searchMurmurs = [];
+          searchLoad = null;
+          searchState = "error";
+        }
+        renderSearch(searchInput?.value || "");
+      },
+      () => {
+        searchPosts = [];
+        searchMurmurs = [];
+        searchState = "error";
+        renderSearch(searchInput?.value || "");
+      }
+    );
   }
 
   let searchTimer = 0;
@@ -1784,6 +1872,10 @@ function initStudio(): void {
     window.clearTimeout(warmTimer);
     const styles = loadModalsCss();
     const key = trigger.dataset.action ?? trigger.dataset.openModal;
+    if (key === "search") {
+      if (!saveData) prefetchSearch();
+      return;
+    }
     if (saveData || (key !== "book" && key !== "vinyl")) return;
     if (key === "book") sound.prepareBook();
     if (key === "book" ? bookPromise : vinylPromise) return;
