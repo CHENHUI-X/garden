@@ -13,6 +13,16 @@ index: 1
 <div class="murmur-feed">
 
 <div class="murmur-item">
+<span class="murmur-date">2026-12-29</span>
+
+还有高手🤣
+
+<div class="murmur-images" data-count="1">
+<img src="/images/murmurs/2026-12-29.png" alt="还有高手" />
+</div>
+</div>
+
+<div class="murmur-item">
 <span class="murmur-date">2026-12-08</span>
 
 今天是上班的第888天。

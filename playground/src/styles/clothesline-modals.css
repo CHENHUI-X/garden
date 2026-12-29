@@ -727,6 +727,12 @@ html.dark .social-chip {
   transition: transform 0.35s var(--ease-expo);
 }
 
+.pin-gallery[data-count="1"] .pin-photo-frame img {
+  aspect-ratio: auto;
+  height: auto;
+  object-fit: contain;
+}
+
 .pin-photo-btn:focus-visible .pin-photo-frame {
   transform: translateY(-2px);
   border-color: var(--accent);
