@@ -1,6 +1,5 @@
 ---
-title: "那所小学"
-description: "学校还在，但已经不是那所学校了"
+title: "我的小学"
 published: 2026-05-29
 category: "随笔"
 tags: ["童年", "回忆"]

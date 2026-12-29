@@ -2057,7 +2057,7 @@ html.dark .curl-back-sheen {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  font-family: var(--font-serif);
+  font-family: "Kaiti SC", "STKaiti", "LXGW WenKai", "AR PL UKai CN", "KaiTi", serif;
   font-size: var(--book-font-size, 15.8px);
   line-height: 1.9;
   color: color-mix(in srgb, var(--ink) 94%, var(--sheet));

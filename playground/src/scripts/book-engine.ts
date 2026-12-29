@@ -665,7 +665,6 @@ export class BookEngine {
     opener.innerHTML = `
       <span class="chapter-badge">CHAPTER ${String(chIdx + 1).padStart(2, "0")} · 卷${cnNum}</span>
       <h1 class="chapter-h1">${escapeHtml(post.title)}</h1>
-      ${post.description ? `<p class="chapter-subtitle no-indent">${escapeHtml(post.description)}</p>` : ""}
       <div class="chapter-meta">
         <span>${escapeHtml(post.published)}</span>
         <span>·</span>
@@ -1051,7 +1050,6 @@ export class BookEngine {
                 <span class="toc-dots" aria-hidden="true"></span>
                 <span class="toc-pg-num">P.${String(startPage).padStart(2, "0")}</span>
               </div>
-              ${post.description ? `<div class="toc-desc">${escapeHtml(post.description)}</div>` : ""}
               <div class="toc-meta-row">
                 <span>${escapeHtml(post.published)}</span>
                 <span>·</span>
