@@ -25,6 +25,7 @@ export interface PostMeta {
 export interface MurmurBrief {
   date: string;
   excerpt: string;
+  images?: { src: string; alt: string }[];
 }
 
 interface BookPage {
@@ -1107,14 +1108,26 @@ export class BookEngine {
   private renderAppendixHtml(folio: number): string {
     const snippets = this.murmurs
       .slice(0, 3)
-      .map(
-        (m) => `
+      .map((m) => {
+        const imgs = m.images || [];
+        const gallery =
+          imgs.length > 0
+            ? `<div class="appendix-images" data-count="${Math.min(imgs.length, 3)}">${imgs
+                .slice(0, 3)
+                .map(
+                  (img) =>
+                    `<img src="${escapeHtml(img.src)}" alt="${escapeHtml(img.alt || "碎碎念附图")}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />`
+                )
+                .join("")}</div>`
+            : "";
+        return `
         <div class="appendix-item">
           <time>${escapeHtml(m.date)}</time>
           <p>${escapeHtml(m.excerpt)}</p>
+          ${gallery}
         </div>
-      `
-      )
+      `;
+      })
       .join("");
 
     return this.wrapBookPage(

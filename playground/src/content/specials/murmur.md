@@ -18,7 +18,7 @@ index: 1
 还有高手🤣
 
 <div class="murmur-images" data-count="1">
-<img src="/images/murmurs/2026-12-29.png" alt="还有高手" />
+<img src="/images/murmurs/2026-12-29.png" alt="" />
 </div>
 </div>
 

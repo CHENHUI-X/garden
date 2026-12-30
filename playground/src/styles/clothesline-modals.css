@@ -3333,6 +3333,38 @@ html.dark .pin-waline-slot .wl-btn.primary {
   text-indent: 0;
 }
 
+.appendix-images {
+  margin-top: 8px;
+  display: grid;
+  gap: 6px;
+}
+
+.appendix-images[data-count="1"] {
+  grid-template-columns: 1fr;
+}
+
+.appendix-images[data-count="2"],
+.appendix-images[data-count="3"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.appendix-images img {
+  display: block;
+  width: 100%;
+  max-height: 92px;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 3px;
+  border: 1px solid var(--rule);
+  background: var(--paper-2);
+}
+
+.appendix-images[data-count="1"] img {
+  height: auto;
+  max-height: 110px;
+  object-fit: contain;
+}
+
 /* Book Bottom Bar (Progress Scrub + Chapter Dots) */
 .book-bottombar {
   flex-shrink: 0;
