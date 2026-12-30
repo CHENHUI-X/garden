@@ -2039,14 +2039,11 @@ export class BookEngine {
 
     if (s >= 0.999) {
       if (rig.desktopFold) {
-        rig.desktopFold.frontMask.style.transform = rig.mirror ? "translate3d(100%, 0, 0)" : "translate3d(-100%, 0, 0)";
-        rig.desktopFold.frontPaper.style.transform = "none";
-        rig.desktopFold.backMask.style.transform = rig.mirror
-          ? `translate3d(${(-W).toFixed(2)}px, 0, 0)`
-          : `translate3d(${W.toFixed(2)}px, 0, 0)`;
-        rig.desktopFold.backPaper.style.transform = rig.mirror
-          ? `translate3d(${W.toFixed(2)}px, 0, 0)`
-          : `translate3d(${(-W).toFixed(2)}px, 0, 0)`;
+        const shift = rig.mirror ? -W : W;
+        rig.desktopFold.frontMask.style.transform = `translate3d(${(-shift).toFixed(2)}px, 0, 0)`;
+        rig.desktopFold.frontPaper.style.transform = `translate3d(${shift.toFixed(2)}px, 0, 0)`;
+        rig.desktopFold.backMask.style.transform = `translate3d(${shift.toFixed(2)}px, 0, 0)`;
+        rig.desktopFold.backPaper.style.transform = `translate3d(${(-shift).toFixed(2)}px, 0, 0)`;
       } else {
         rig.frontClip.style.clipPath = "polygon(0px 0px, 0px 0px, 0px 0px)";
         rig.backSheet.style.clipPath = "none";
@@ -2207,21 +2204,21 @@ export class BookEngine {
         const curlS = rig.reversePlay ? 1 - p : p;
         const bias = initialBiasY * (1 - eased);
 
-        this.updateCurlRig(rig, curlS, bias);
-
-        if (this.ribbon) {
-          const liftSine = Math.sin(p * Math.PI);
-          this.ribbon.style.transform = `rotate(${(dir * liftSine * 5.2).toFixed(2)}deg)`;
-        }
-
         if (raw < 1) {
+          this.updateCurlRig(rig, curlS, bias);
+          if (this.ribbon) {
+            const liftSine = Math.sin(p * Math.PI);
+            this.ribbon.style.transform = `rotate(${(dir * liftSine * 5.2).toFixed(2)}deg)`;
+          }
           this.activeFlipRaf = requestAnimationFrame(frame);
         } else {
-          rig.root.remove();
-          if (this.ribbon) this.ribbon.style.transform = "";
+          // Transfer the landed sheet into the real slot BEFORE removing the curl
+          // overlay so there is never an exposed blank/old-page frame at landing.
           this.spreadIndex = toSpread;
           this.isTurning = false;
           this.renderCurrentSpread(fromSpread === 0 && toSpread === 1, fromSpread === 0 ? undefined : rig);
+          rig.root.remove();
+          if (this.ribbon) this.ribbon.style.transform = "";
           this.finishTurn();
         }
       };
