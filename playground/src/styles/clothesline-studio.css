@@ -1129,9 +1129,11 @@ html.dark .portal-btn {
 }
 
 .polaroid-meta {
-  margin-top: 11px;
+  margin-top: 12px;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  text-align: center;
   gap: 3px;
   min-width: 0;
 }
@@ -1147,9 +1149,9 @@ html.dark .portal-btn {
 }
 
 .polaroid-sub {
-  font-size: 10.5px;
-  color: var(--muted);
-  letter-spacing: 0.04em;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  letter-spacing: 0.05em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2854,7 +2856,7 @@ html.dark .gesture-hint {
   }
 
   .polaroid-sub {
-    display: none;
+    font-size: 10.5px;
   }
 
   .art-book-wrap {
