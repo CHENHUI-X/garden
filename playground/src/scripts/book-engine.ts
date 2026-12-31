@@ -557,25 +557,14 @@ export class BookEngine {
       html: this.renderAppendixHtml(this.appendixPageIdx),
     });
 
-    // Closing endpaper on desktop so the Appendix spread stays balanced without a loud comment page
-    if (!this.isMobile) {
-      const endFolio = this.pages.length;
-      this.pages.push({
-        kind: "endpaper",
-        folio: endFolio,
-        html: this.wrapBookPage(
-          "CHENHUI · 终页",
-          "COLOPHON",
-          `<div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;opacity:0.65;gap:14px">
-            <span style="font-size:18px;color:var(--accent)">✦</span>
-            <p class="no-indent" style="font-size:13px;letter-spacing:0.12em">此页留白，待下一篇故事落笔。</p>
-            <button type="button" class="end-btn" data-goto-page="2" style="margin-top:8px">返回目录 ↺</button>
-          </div>`,
-          endFolio,
-          "终页"
-        ),
-      });
-    }
+    // Dedicated colophon / closing page (opposite Appendix on desktop, final page on mobile)
+    const totalWords = this.posts.reduce((sum, p) => sum + (p.charCount || 0), 0);
+    const endFolio = this.pages.length;
+    this.pages.push({
+      kind: "endpaper",
+      folio: endFolio,
+      html: this.renderColophonHtml(endFolio, this.posts.length, totalWords),
+    });
 
     // Fill TOC now that we have exact folio numbers for every chapter!
     this.pages[tocPageIndex].html = this.renderTocHtml(chaptersEnd);
@@ -1153,6 +1142,38 @@ export class BookEngine {
       `,
       folio,
       "附录"
+    );
+  }
+
+  private renderColophonHtml(folio: number, postCount: number, totalWords: number): string {
+    return this.wrapBookPage(
+      "COLOPHON",
+      "终页",
+      `
+        <div class="colophon-page">
+          <div class="colophon-top">
+            <span class="colophon-kicker">FIN · 卷终</span>
+            <h2 class="colophon-title">后记与版权</h2>
+            <hr class="colophon-rule" />
+            <p class="colophon-note no-indent">感谢你读到这里。<br />这一卷暂且写到此处，待下一篇故事落笔。</p>
+          </div>
+
+          <dl class="colophon-meta">
+            <div><dt>书名</dt><dd>随想录 · VOL.01</dd></div>
+            <div><dt>作者</dt><dd>CHENHUI</dd></div>
+            <div><dt>收录</dt><dd>${postCount} 篇随笔 · ${totalWords.toLocaleString("zh-CN")} 字</dd></div>
+            <div><dt>网址</dt><dd>life.xuchenhui.cc</dd></div>
+            <div><dt>许可</dt><dd>CC BY-NC-SA 4.0</dd></div>
+          </dl>
+
+          <div class="colophon-actions">
+            <button type="button" class="end-btn" data-goto-page="2">返回目录 ↺</button>
+            <button type="button" class="end-btn colophon-btn-quiet" data-goto-page="0">合上书册</button>
+          </div>
+        </div>
+      `,
+      folio,
+      "终页"
     );
   }
 

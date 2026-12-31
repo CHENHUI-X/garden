@@ -3365,6 +3365,116 @@ html.dark .pin-waline-slot .wl-btn.primary {
   object-fit: contain;
 }
 
+/* Dedicated Colophon / Closing Page */
+.colophon-page {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 12px 18px 8px;
+  gap: 28px;
+}
+
+.colophon-top {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
+.colophon-kicker {
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  color: var(--accent-ink);
+  opacity: 0.9;
+  margin-bottom: 10px;
+}
+
+.colophon-title {
+  margin: 0 !important;
+  font-family: var(--font-serif) !important;
+  font-size: 26px !important;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--ink);
+}
+
+.colophon-rule {
+  margin: 18px auto 16px !important;
+  max-width: 240px !important;
+  height: 24px !important;
+  width: 100%;
+  opacity: 0.78 !important;
+}
+
+.colophon-note {
+  margin: 0 !important;
+  font-size: 14.5px;
+  line-height: 2;
+  letter-spacing: 0.06em;
+  color: var(--ink-soft);
+}
+
+.colophon-meta {
+  width: 100%;
+  max-width: 280px;
+  margin: 0;
+  padding: 14px 4px;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.colophon-meta > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.colophon-meta dt {
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.colophon-meta dd {
+  margin: 0;
+  color: var(--ink);
+  letter-spacing: 0.04em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.colophon-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.colophon-btn-quiet {
+  background: transparent !important;
+  color: var(--ink-soft) !important;
+  border-color: var(--rule) !important;
+}
+
+.colophon-btn-quiet:hover {
+  border-color: var(--accent) !important;
+  color: var(--accent-ink) !important;
+}
+
 /* Book Bottom Bar (Progress Scrub + Chapter Dots) */
 .book-bottombar {
   flex-shrink: 0;
