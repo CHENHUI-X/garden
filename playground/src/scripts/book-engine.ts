@@ -557,16 +557,25 @@ export class BookEngine {
       html: this.renderAppendixHtml(this.appendixPageIdx),
     });
 
-    // Final Page: Reader Notes & Live Waline Comments
-    const firstPost = this.posts[0];
-    const commentFolio = this.pages.length;
-    this.pages.push({
-      kind: "comments",
-      slug: firstPost?.slug || "",
-      chapterTitle: firstPost?.title || "随想录",
-      folio: commentFolio,
-      html: this.renderCommentsPageHtml(firstPost, commentFolio),
-    });
+    // Closing endpaper on desktop so the Appendix spread stays balanced without a loud comment page
+    if (!this.isMobile) {
+      const endFolio = this.pages.length;
+      this.pages.push({
+        kind: "endpaper",
+        folio: endFolio,
+        html: this.wrapBookPage(
+          "CHENHUI · 终页",
+          "COLOPHON",
+          `<div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;opacity:0.65;gap:14px">
+            <span style="font-size:18px;color:var(--accent)">✦</span>
+            <p class="no-indent" style="font-size:13px;letter-spacing:0.12em">此页留白，待下一篇故事落笔。</p>
+            <button type="button" class="end-btn" data-goto-page="2" style="margin-top:8px">返回目录 ↺</button>
+          </div>`,
+          endFolio,
+          "终页"
+        ),
+      });
+    }
 
     // Fill TOC now that we have exact folio numbers for every chapter!
     this.pages[tocPageIndex].html = this.renderTocHtml(chaptersEnd);
@@ -1424,15 +1433,6 @@ export class BookEngine {
 
     // Re-bind inside-page interactive buttons (TOC jumps, Cover open)
     this.bindDynamicPageButtons();
-
-    // Seamlessly auto-mount editorial Waline guestbook when landing on the back comments page
-    if (left?.kind === "comments" || right?.kind === "comments") {
-      const mount = this.modal.querySelector<HTMLElement>("#book-waline-mount");
-      const slug = mount?.dataset.slug || "";
-      if (mount && slug) {
-        void this.mountWalineInBook(slug);
-      }
-    }
 
     this.renderedKey = renderKey;
   }
